@@ -233,6 +233,19 @@ void dyna_linker_ds(void);
 void breakpoint(void);
 
 int new_recompile_block(int addr);
+
+#ifdef N64A35_STATS
+#include <android/log.h>
+#include <time.h>
+static unsigned long st_recomp, st_link, st_link_nolink, st_link_compiled, st_getaddr, st_dirty_ok, st_inv_tlb, st_inv_wr, st_inv_all;
+static void st_tick(void){ static double last; struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); double t=ts.tv_sec+ts.tv_nsec*1e-9;
+ if(t-last>=2.0){ if(last>0) __android_log_print(ANDROID_LOG_WARN,"n64stats","recomp %lu link %lu (nolink %lu compiled %lu) getaddr %lu dirtyok %lu inv tlb %lu wr %lu all %lu per2s",st_recomp,st_link,st_link_nolink,st_link_compiled,st_getaddr,st_dirty_ok,st_inv_tlb,st_inv_wr,st_inv_all);
+ st_recomp=st_link=st_link_nolink=st_link_compiled=st_getaddr=st_dirty_ok=st_inv_tlb=st_inv_wr=st_inv_all=0; last=t; } }
+#define ST(x) (x++)
+#else
+#define ST(x) ((void)0)
+#define st_tick() ((void)0)
+#endif
 void invalidate_block(u_int block);
 void *get_addr_ht(u_int vaddr);
 void *get_addr_32(u_int vaddr,u_int flags);
@@ -1915,7 +1928,7 @@ static void TLBWI_new(int pcaddr, int count)
   {
     if(i<0x80000||i>0xBFFFF)
     {
-      invalidate_block(i);
+      ST(st_inv_tlb); invalidate_block(i);
       state->memory_map[i]=(uintptr_t)-1;
     }
   }
@@ -1923,7 +1936,7 @@ static void TLBWI_new(int pcaddr, int count)
   {
     if(i<0x80000||i>0xBFFFF)
     {
-      invalidate_block(i);
+      ST(st_inv_tlb); invalidate_block(i);
       state->memory_map[i]=(uintptr_t)-1;
     }
   }
@@ -1994,7 +2007,7 @@ static void TLBWR_new(int pcaddr, int count)
   {
     if(i<0x80000||i>0xBFFFF)
     {
-      invalidate_block(i);
+      ST(st_inv_tlb); invalidate_block(i);
       state->memory_map[i]=(uintptr_t)-1;
     }
   }
@@ -2002,7 +2015,7 @@ static void TLBWR_new(int pcaddr, int count)
   {
     if(i<0x80000||i>0xBFFFF)
     {
-      invalidate_block(i);
+      ST(st_inv_tlb); invalidate_block(i);
       state->memory_map[i]=(uintptr_t)-1;
     }
   }
@@ -2398,6 +2411,12 @@ static struct ll_entry *ll_add(struct ll_entry **head,int vaddr,void *addr,void 
   return ll_add_32(head,vaddr,0,addr,clean_addr,start,copy,length);
 }
 
+// True when a (an address in the translation cache) is far enough ahead of
+// out on the ring that the expiry pass has not started on it. The distance
+// must wrap at 32 bits: with a 64-bit uintptr_t every address below out
+// passed the test.
+#define NOT_EXPIRING(a) ((((u_int)((a)-(uintptr_t)out))<<(32-TARGET_SIZE_2))>0x60000000u+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2)))
+
 static void ll_remove_matching_addrs(struct ll_entry **head,intptr_t addr,int shift)
 {
   struct ll_entry **cur=head;
@@ -2517,8 +2536,9 @@ static struct ll_entry *get_dirty(struct r4300_core* r4300,u_int vaddr,u_int fla
   while(head!=NULL) {
     if(head->vaddr==vaddr&&(head->reg32&flags)==0) {
       // Don't restore blocks which are about to expire from the cache
-      if((((uintptr_t)head->addr-(uintptr_t)out)<<(32-TARGET_SIZE_2))>0x60000000+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2))) {
+      if(NOT_EXPIRING((uintptr_t)head->addr)) {
         if(verify_dirty(head)==0) {
+          ST(st_dirty_ok);
           r4300->cached_interp.invalid_code[vaddr>>12]=0;
           r4300->new_dynarec_hot_state.memory_map[vaddr>>12]|=WRITE_PROTECT;
           if(vpage<2048) {
@@ -2541,6 +2561,7 @@ static struct ll_entry *get_dirty(struct r4300_core* r4300,u_int vaddr,u_int fla
 void *dynamic_linker(void * src, u_int vaddr)
 {
   assert((vaddr&1)==0);
+  ST(st_link); st_tick();
   struct r4300_core* r4300 = &g_dev.r4300;
   struct ll_entry *head;
 
@@ -2550,10 +2571,9 @@ void *dynamic_linker(void * src, u_int vaddr)
     void* src_rw=(void*)(((intptr_t)src-(intptr_t)base_addr_rx)+(intptr_t)base_addr);
 #if NEW_DYNAREC == NEW_DYNAREC_ARM64
     //TODO: Avoid disabling link between blocks for conditional branches
-    int *ptr=(int*)src_rw;
-    if((*ptr&0xfc000000)==0x14000000) { //b
+    if(a64_can_link(src_rw,head->addr)) {
       add_link(vaddr, add_pointer(src_rw,head->addr));
-    }
+    } else ST(st_link_nolink);
 #else
     add_link(vaddr, add_pointer(src_rw,head->addr));
 #endif
@@ -2608,8 +2628,7 @@ void *dynamic_linker_ds(void * src, u_int vaddr)
     void* src_rw=(void*)(((intptr_t)src-(intptr_t)base_addr_rx)+(intptr_t)base_addr);
 #if NEW_DYNAREC == NEW_DYNAREC_ARM64
     //TODO: Avoid disabling link between blocks for conditional branches
-    int *ptr=(int*)src_rw;
-    if((*ptr&0xfc000000)==0x14000000) { //b
+    if(a64_can_link(src_rw,head->addr)) {
       add_link(vaddr, add_pointer(src_rw,head->addr));
     }
 #else
@@ -2659,6 +2678,7 @@ void *dynamic_linker_ds(void * src, u_int vaddr)
 // This is called from the recompiled JR/JALR instructions
 void *get_addr(u_int vaddr)
 {
+  ST(st_getaddr); st_tick();
   struct r4300_core* r4300 = &g_dev.r4300;
   struct ll_entry *head;
   struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
@@ -2751,11 +2771,11 @@ static void *check_addr(u_int vaddr)
   struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
 
   if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
-    if((((uintptr_t)ht_bin[0]->addr-MAX_OUTPUT_BLOCK_SIZE-(uintptr_t)out)<<(32-TARGET_SIZE_2))>0x60000000+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2)))
+    if(NOT_EXPIRING((uintptr_t)ht_bin[0]->addr-MAX_OUTPUT_BLOCK_SIZE))
       if(ht_bin[0]->addr==ht_bin[0]->clean_addr) return ht_bin[0]->addr; //jump_in
   }
   if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) {
-    if((((uintptr_t)ht_bin[1]->addr-MAX_OUTPUT_BLOCK_SIZE-(uintptr_t)out)<<(32-TARGET_SIZE_2))>0x60000000+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2)))
+    if(NOT_EXPIRING((uintptr_t)ht_bin[1]->addr-MAX_OUTPUT_BLOCK_SIZE))
       if(ht_bin[1]->addr==ht_bin[1]->clean_addr) return ht_bin[1]->addr; //jump_in
   }
 
@@ -2763,7 +2783,7 @@ static void *check_addr(u_int vaddr)
   struct ll_entry *head;
   head=get_clean(r4300,vaddr,~0);
   if(head!=NULL){
-    if((((uintptr_t)head->addr-(uintptr_t)out)<<(32-TARGET_SIZE_2))>0x60000000+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2))) {
+    if(NOT_EXPIRING((uintptr_t)head->addr)) {
       // Update existing entry with current address
       if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
         ht_bin[0]=head;
@@ -2897,6 +2917,7 @@ void invalidate_block(u_int block)
 // Anything could have changed, so invalidate everything.
 static void invalidate_all_pages(void)
 {
+  ST(st_inv_all);
   u_int page;
   for(page=0;page<4096;page++)
     invalidate_page(page);
@@ -2943,7 +2964,7 @@ void invalidate_cached_code_new_dynarec(struct r4300_core* r4300, uint32_t addre
 
         for(i = begin; i <= end; ++i) {
             if(r4300->cached_interp.invalid_code[i] == 0) {
-                invalidate_block(i);
+                ST(st_inv_wr); invalidate_block(i);
             }
         }
     }
@@ -2961,7 +2982,7 @@ void clean_blocks(u_int page)
   while(head!=NULL) {
     if(!g_dev.r4300.cached_interp.invalid_code[head->vaddr>>12]) {
       // Don't restore blocks which are about to expire from the cache
-      if((((uintptr_t)head->addr-(uintptr_t)out)<<(32-TARGET_SIZE_2))>0x60000000+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2))) {
+      if(NOT_EXPIRING((uintptr_t)head->addr)) {
         if(verify_dirty(head)==0) {
           //DebugMessage(M64MSG_VERBOSE, "Possibly Restore %x (%x)",head->vaddr, (intptr_t)head->addr);
           u_int i,j;
@@ -2990,7 +3011,7 @@ void clean_blocks(u_int page)
             inv=1;
           }
           if(!inv) {
-            if((((uintptr_t)head->clean_addr-(uintptr_t)out)<<(32-TARGET_SIZE_2))>0x60000000+(MAX_OUTPUT_BLOCK_SIZE<<(32-TARGET_SIZE_2))) {
+            if(NOT_EXPIRING((uintptr_t)head->clean_addr)) {
               u_int ppage=page;
               if(page<2048&&g_dev.r4300.cp0.tlb.LUT_r[head->vaddr>>12]) ppage=(g_dev.r4300.cp0.tlb.LUT_r[head->vaddr>>12]^0x80000000)>>12;
               inv_debug("INV: Restored %x (%x/%x)\n",head->vaddr, (intptr_t)head->addr, (intptr_t)head->clean_addr);
@@ -8783,6 +8804,7 @@ void new_dynarec_cleanup(void)
 
 int new_recompile_block(int addr)
 {
+  ST(st_recomp);
 #if defined(RECOMPILER_DEBUG) && !defined(RECOMP_DBG)
   recomp_dbg_block(addr);
 #endif
@@ -11738,8 +11760,7 @@ int new_recompile_block(int addr)
 #ifndef DISABLE_BLOCK_LINKING
 #if NEW_DYNAREC==NEW_DYNAREC_ARM64
       //TODO: Avoid disabling link between blocks for conditional branches
-      u_char *ptr=(u_char *)link_addr[i][0];
-      if(addr&&((ptr[3]&0xfc)==0x14)) {
+      if(addr&&a64_can_link((void*)link_addr[i][0],addr)) {
 #else
       if(addr) {
 #endif

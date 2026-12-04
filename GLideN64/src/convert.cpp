@@ -120,6 +120,27 @@ void UnswapCopyWrap(const u8 *src, u32 srcIdx, u8 *dest, u32 destIdx, u32 destMa
 
 	// copy dwords
 	int numDWords = numBytes >> 2;
+	// A35 fork: word-wise byte swap when the destination is word aligned and the
+	// wrap mask is a power of two minus one (TMEM: 0xFFF, 0x7FF); a word never straddles the wrap.
+	if ((destIdx & 3) == 0 && ((destMask + 1) & destMask) == 0 && destMask >= 3) {
+		while (numDWords > 0) {
+			const u32 d = destIdx & destMask;
+			u32 n = (destMask + 1 - d) >> 2;
+			if (n > (u32)numDWords)
+				n = numDWords;
+			u8 * dp = dest + d;
+			const u8 * sp = src + srcIdx;
+			for (u32 k = 0; k < n; ++k) {
+				u32 w;
+				__builtin_memcpy(&w, sp + 4 * k, 4);
+				w = __builtin_bswap32(w);
+				__builtin_memcpy(dp + 4 * k, &w, 4);
+			}
+			srcIdx += n << 2;
+			destIdx += n << 2;
+			numDWords -= n;
+		}
+	}
 	while (numDWords--) {
 		dest[(destIdx + 3) & destMask] = src[srcIdx++];
 		dest[(destIdx + 2) & destMask] = src[srcIdx++];

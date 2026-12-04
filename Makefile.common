@@ -482,6 +482,12 @@ ifeq ($(HAVE_NEON),1)
 						$(LIBRETRO_COMM_DIR)/audio/resampler/drivers/sinc_resampler_neon.S
 else
 	SOURCES_CXX   += $(VIDEODIR_GLIDEN64)/src/3DMath.cpp
+ifeq ($(WITH_DYNAREC), aarch64)
+	# arm64: NEON vertex transform from gSPNeon.cpp. 3DMathNeon.cpp stays out
+	# (its Normalize has no zero-length guard and uses a 2-step rsqrt estimate).
+	SOURCES_CXX   += $(VIDEODIR_GLIDEN64)/src/Neon/gSPNeon.cpp
+	CXXFLAGS      += -D__NEON_OPT
+endif
 endif
 
 ifneq ($(platform), $(filter $(platform), ios-arm64 tvos-arm64))

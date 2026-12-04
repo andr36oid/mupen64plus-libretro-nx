@@ -34,6 +34,15 @@ extern "C" cothread_t retro_thread;
 #include <glsm/glsm_state_ctl.h>
 #endif
 
+
+#ifdef N64A35_STATS
+#include <android/log.h>
+#include <atomic>
+namespace opengl { int n64cnt_register(const char*); void n64cnt_hit(int); void n64cnt_frame(); }
+#define N64CNT_HIT() do { static int n64c_id = opengl::n64cnt_register(__PRETTY_FUNCTION__); opengl::n64cnt_hit(n64c_id); } while(0)
+#else
+#define N64CNT_HIT() do {} while(0)
+#endif
 namespace opengl {
 
 class GlBlendFuncCommand : public OpenGlCommand
@@ -46,7 +55,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum sfactor, GLenum dfactor)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBlendFuncCommand>(poolId);
 		ptr->set(sfactor, dfactor);
 		return ptr;
@@ -77,7 +86,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum sfactorcolor, GLenum dfactorcolor, GLenum sfactoralpha, GLenum dfactoralpha)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBlendFuncSeparateCommand>(poolId);
 		ptr->set(sfactorcolor, dfactorcolor, sfactoralpha, dfactoralpha);
 		return ptr;
@@ -113,7 +122,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum pname, GLint param)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlPixelStoreiCommand>(poolId);
 		ptr->set(pname, param);
 		return ptr;
@@ -146,7 +155,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlClearColorCommand>(poolId);
 		ptr->set(red, green, blue, alpha);
 		return ptr;
@@ -181,7 +190,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum mode)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCullFaceCommand>(poolId);
 		ptr->set(mode);
 		return ptr;
@@ -211,7 +220,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum func)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDepthFuncCommand>(poolId);
 		ptr->set(func);
 		return ptr;
@@ -242,7 +251,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLboolean flag)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDepthMaskCommand>(poolId);
 		ptr->set(flag);
 		return ptr;
@@ -272,7 +281,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum cap)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDisableCommand>(poolId);
 		ptr->set(cap);
 		return ptr;
@@ -302,7 +311,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum cap)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlEnableCommand>(poolId);
 		ptr->set(cap);
 		return ptr;
@@ -332,7 +341,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint index)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDisableiCommand>(poolId);
 		ptr->set(target, index);
 		return ptr;
@@ -364,7 +373,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint index)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlEnableiCommand>(poolId);
 		ptr->set(target, index);
 		return ptr;
@@ -396,7 +405,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLfloat factor, GLfloat units)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlPolygonOffsetCommand>(poolId);
 		ptr->set(factor, units);
 		return ptr;
@@ -428,7 +437,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint x, GLint y, GLsizei width, GLsizei height)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlScissorCommand>(poolId);
 		ptr->set(x, y, width, height);
 		return ptr;
@@ -464,7 +473,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint x, GLint y, GLsizei width, GLsizei height)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlViewportCommand>(poolId);
 		ptr->set(x, y, width, height);
 		return ptr;
@@ -500,7 +509,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint texture)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindTextureCommand>(poolId);
 		ptr->set(target, texture);
 		return ptr;
@@ -533,7 +542,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
 		GLint border, GLenum format, GLenum type, const PoolBufferPointer& pixels)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexImage2DCommand>(poolId);
 		ptr->set(target, level, internalformat, width, height, border, format, type, pixels);
 		return ptr;
@@ -582,7 +591,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum pname, GLint param)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexParameteriCommand>(poolId);
 		ptr->set(target, pname, param);
 		return ptr;
@@ -616,7 +625,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum pname, GLint* data)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetIntegervCommand>(poolId);
 		ptr->set(pname, data);
 		return ptr;
@@ -648,7 +657,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum name, const GLubyte*& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetStringCommand>(poolId);
 		ptr->set(name, returnValue);
 		return ptr;
@@ -680,7 +689,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void* pixels)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlReadPixelsCommand>(poolId);
 		ptr->set(x, y, width, height, format, type, pixels);
 		return ptr;
@@ -722,7 +731,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlReadPixelsAsyncCommand>(poolId);
 		ptr->set(x, y, width, height, format, type);
 		return ptr;
@@ -774,7 +783,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height,
 		GLenum format, GLenum type, const PoolBufferPointer& pixels)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexSubImage2DUnbufferedCommand>(poolId);
 		ptr->set(target, level, xoffset, yoffset, width, height, format, type, pixels);
 		return ptr;
@@ -823,7 +832,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum mode, GLint first, GLsizei count)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDrawArraysCommand>(poolId);
 		ptr->set(mode, first, count);
 		return ptr;
@@ -987,7 +996,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlVertexAttribPointerUnbufferedCommand>(poolId);
 		ptr->set(index, size, type, normalized, stride, pointer);
 		return ptr;
@@ -1027,7 +1036,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum mode, GLint first, GLsizei count, const PoolBufferPointer& data)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDrawArraysUnbufferedCommand>(poolId);
 		ptr->set(mode, first, count, data);
 		return ptr;
@@ -1080,7 +1089,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetErrorCommand>(poolId);
 		ptr->set(returnValue);
 		return ptr;
@@ -1111,7 +1120,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum mode, GLsizei count, GLenum type, const PoolBufferPointer& indices,
 		const PoolBufferPointer& data)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDrawElementsUnbufferedCommand>(poolId);
 		ptr->set(mode, count, type, indices, data);
 		return ptr;
@@ -1167,7 +1176,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLfloat width)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlLineWidthCommand>(poolId);
 		ptr->set(width);
 		return ptr;
@@ -1197,7 +1206,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLbitfield mask)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlClearCommand>(poolId);
 		ptr->set(mask);
 		return ptr;
@@ -1227,7 +1236,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum buffer, GLint drawbuffer, const PoolBufferPointer& value)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlClearBufferfvCommand>(poolId);
 		ptr->set(buffer, drawbuffer, value);
 		return ptr;
@@ -1262,7 +1271,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum pname, GLfloat* data)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetFloatvCommand>(poolId);
 		ptr->set(pname, data);
 		return ptr;
@@ -1294,7 +1303,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, const PoolBufferPointer& textures)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteTexturesCommand>(poolId);
 		ptr->set(n, textures);
 		return ptr;
@@ -1327,7 +1336,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* textures)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGenTexturesCommand>(poolId);
 		ptr->set(n, textures);
 		return ptr;
@@ -1359,7 +1368,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum pname, GLfloat param)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexParameterfCommand>(poolId);
 		ptr->set(target, pname, param);
 		return ptr;
@@ -1393,7 +1402,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum texture)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlActiveTextureCommand>(poolId);
 		ptr->set(texture);
 		return ptr;
@@ -1423,7 +1432,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBlendColorCommand>(poolId);
 		ptr->set(red, green, blue, alpha);
 		return ptr;
@@ -1459,7 +1468,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum src)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlReadBufferCommand>(poolId);
 		ptr->set(src);
 		return ptr;
@@ -1489,7 +1498,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum type, GLuint& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCreateShaderCommand>(poolId);
 		ptr->set(type, returnValue);
 		return ptr;
@@ -1521,7 +1530,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint shader)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCompileShaderCommand>(poolId);
 		ptr->set(shader);
 		return ptr;
@@ -1551,7 +1560,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint shader, std::vector<std::string>& strings)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlShaderSourceCommand>(poolId);
 		ptr->set(shader, strings);
 		return ptr;
@@ -1588,7 +1597,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCreateProgramCommand>(poolId);
 		ptr->set(returnValue);
 		return ptr;
@@ -1618,7 +1627,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLuint shader)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlAttachShaderCommand>(poolId);
 		ptr->set(program, shader);
 		return ptr;
@@ -1650,7 +1659,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlLinkProgramCommand>(poolId);
 		ptr->set(program);
 		return ptr;
@@ -1680,7 +1689,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUseProgramCommand>(poolId);
 		ptr->set(program);
 		return ptr;
@@ -1710,7 +1719,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, const GLchar* name, GLint& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetUniformLocationCommand>(poolId);
 		ptr->set(program, name, returnValue);
 		return ptr;
@@ -1744,7 +1753,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLint v0)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform1iCommand>(poolId);
 		ptr->set(location, v0);
 		return ptr;
@@ -1776,7 +1785,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLfloat v0)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform1fCommand>(poolId);
 		ptr->set(location, v0);
 		return ptr;
@@ -1808,7 +1817,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLfloat v0, GLfloat v1)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform2fCommand>(poolId);
 		ptr->set(location, v0, v1);
 		return ptr;
@@ -1843,7 +1852,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLint v0, GLint v1)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform2iCommand>(poolId);
 		ptr->set(location, v0, v1);
 		return ptr;
@@ -1877,7 +1886,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLint v0, GLint v1, GLint v2, GLint v3)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform4iCommand>(poolId);
 		ptr->set(location, v0, v1, v2, v3);
 		return ptr;
@@ -1915,7 +1924,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform4fCommand>(poolId);
 		ptr->set(location, v0, v1, v2, v3);
 		return ptr;
@@ -1953,7 +1962,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLsizei count, const PoolBufferPointer& value)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform3fvCommand>(poolId);
 		ptr->set(location, count, value);
 		return ptr;
@@ -1988,7 +1997,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLint location, GLsizei count, const PoolBufferPointer& value)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniform4fvCommand>(poolId);
 		ptr->set(location, count, value);
 		return ptr;
@@ -2023,7 +2032,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLuint shader)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDetachShaderCommand>(poolId);
 		ptr->set(program, shader);
 		return ptr;
@@ -2055,7 +2064,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint shader)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteShaderCommand>(poolId);
 		ptr->set(shader);
 		return ptr;
@@ -2085,7 +2094,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteProgramCommand>(poolId);
 		ptr->set(program);
 		return ptr;
@@ -2115,7 +2124,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLsizei bufSize, GLsizei* length, GLchar* infoLog)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetProgramInfoLogCommand>(poolId);
 		ptr->set(program, bufSize, length, infoLog);
 		return ptr;
@@ -2151,7 +2160,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint shader, GLsizei bufSize, GLsizei* length, GLchar* infoLog)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetShaderInfoLogCommand>(poolId);
 		ptr->set(shader, bufSize, length, infoLog);
 		return ptr;
@@ -2187,7 +2196,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint shader, GLenum pname, GLint* params)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetShaderivCommand>(poolId);
 		ptr->set(shader, pname, params);
 		return ptr;
@@ -2221,7 +2230,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLenum pname, GLint*& params)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetProgramivCommand>(poolId);
 		ptr->set(program, pname, params);
 		return ptr;
@@ -2255,7 +2264,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint index)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlEnableVertexAttribArrayCommand>(poolId);
 		ptr->set(index);
 		return ptr;
@@ -2286,7 +2295,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint index)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDisableVertexAttribArrayCommand>(poolId);
 		ptr->set(index);
 		return ptr;
@@ -2318,7 +2327,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride,
 		const GLvoid* offset)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlVertexAttribPointerBufferedCommand>(poolId);
 		ptr->set(index, size, type, normalized, stride, offset);
 		return ptr;
@@ -2359,7 +2368,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLuint index, const std::string name)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindAttribLocationCommand>(poolId);
 		ptr->set(program, index, name);
 		return ptr;
@@ -2393,7 +2402,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint index, GLfloat x)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlVertexAttrib1fCommand>(poolId);
 		ptr->set(index, x);
 		return ptr;
@@ -2425,7 +2434,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlVertexAttrib4fCommand>(poolId);
 		ptr->set(index, x, y, z, w);
 		return ptr;
@@ -2463,7 +2472,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint index, const PoolBufferPointer& v)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlVertexAttrib4fvCommand>(poolId);
 		ptr->set(index, v);
 		return ptr;
@@ -2496,7 +2505,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLfloat n, GLfloat f)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDepthRangefCommand>(poolId);
 		ptr->set(n, f);
 		return ptr;
@@ -2528,7 +2537,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLfloat d)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlClearDepthfCommand>(poolId);
 		ptr->set(d);
 		return ptr;
@@ -2558,7 +2567,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, const PoolBufferPointer& bufs)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDrawBuffersCommand>(poolId);
 		ptr->set(n, bufs);
 		return ptr;
@@ -2591,7 +2600,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* framebuffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGenFramebuffersCommand>(poolId);
 		ptr->set(n, framebuffers);
 		return ptr;
@@ -2623,7 +2632,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint framebuffer)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindFramebufferCommand>(poolId);
 		ptr->set(target, framebuffer);
 		return ptr;
@@ -2655,7 +2664,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, const PoolBufferPointer& framebuffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteFramebuffersCommand>(poolId);
 		ptr->set(n, framebuffers);
 		return ptr;
@@ -2688,7 +2697,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlFramebufferTexture2DCommand>(poolId);
 		ptr->set(target, attachment, textarget, texture, level);
 		return ptr;
@@ -2727,7 +2736,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width,
 		GLsizei height, GLboolean fixedsamplelocations)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexImage2DMultisampleCommand>(poolId);
 		ptr->set(target, samples, internalformat, width, height, fixedsamplelocations);
 		return ptr;
@@ -2769,7 +2778,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width,
 		GLsizei height, GLboolean fixedsamplelocations)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexStorage2DMultisampleCommand>(poolId);
 		ptr->set(target, samples, internalformat, width, height, fixedsamplelocations);
 		return ptr;
@@ -2810,7 +2819,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* renderbuffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGenRenderbuffersCommand>(poolId);
 		ptr->set(n, renderbuffers);
 		return ptr;
@@ -2842,7 +2851,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint renderbuffer)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindRenderbufferCommand>(poolId);
 		ptr->set(target, renderbuffer);
 		return ptr;
@@ -2874,7 +2883,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum internalformat, GLsizei width, GLsizei height)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlRenderbufferStorageCommand>(poolId);
 		ptr->set(target, internalformat, width, height);
 		return ptr;
@@ -2910,7 +2919,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, const PoolBufferPointer& renderbuffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteRenderbuffersCommand>(poolId);
 		ptr->set(n, renderbuffers);
 		return ptr;
@@ -2943,7 +2952,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlFramebufferRenderbufferCommand>(poolId);
 		ptr->set(target, attachment, renderbuffertarget, renderbuffer);
 		return ptr;
@@ -2979,7 +2988,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCheckFramebufferStatusCommand>(poolId);
 		ptr->set(target, returnValue);
 		return ptr;
@@ -3012,7 +3021,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0,
 		GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBlitFramebufferCommand>(poolId);
 		ptr->set(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
 		return ptr;
@@ -3062,7 +3071,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* arrays)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGenVertexArraysCommand>(poolId);
 		ptr->set(n, arrays);
 		return ptr;
@@ -3094,7 +3103,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint array)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindVertexArrayCommand>(poolId);
 		ptr->set(array);
 		return ptr;
@@ -3124,7 +3133,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, const PoolBufferPointer& arrays)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteVertexArraysCommand>(poolId);
 		ptr->set(n, arrays);
 		return ptr;
@@ -3157,7 +3166,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* buffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGenBuffersCommand>(poolId);
 		ptr->set(n, buffers);
 		return ptr;
@@ -3189,7 +3198,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint buffer)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindBufferCommand>(poolId);
 		ptr->set(target, buffer);
 		return ptr;
@@ -3240,7 +3249,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizeiptr size, const PoolBufferPointer& data, GLenum usage)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBufferDataCommand>(poolId);
 		ptr->set(target, size, data, usage);
 		return ptr;
@@ -3277,7 +3286,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLenum access)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlMapBufferCommand>(poolId);
 		ptr->set(target, access);
 		return ptr;
@@ -3310,7 +3319,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access,
 		void*& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlMapBufferRangeCommand>(poolId);
 		ptr->set(target, offset, length, access, returnValue);
 		return ptr;
@@ -3350,7 +3359,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLintptr offset, GLsizeiptr length,
 		GLbitfield access, const PoolBufferPointer& data)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlMapBufferRangeWriteAsyncCommand>(poolId);
 		ptr->set(target, offset, length, access, data);
 		return ptr;
@@ -3441,7 +3450,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLintptr offset, GLsizeiptr length,
 		GLbitfield access)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlMapBufferRangeReadAsyncCommand>(poolId);
 		ptr->set(target, offset, length, access);
 		return ptr;
@@ -3501,7 +3510,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLboolean& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUnmapBufferCommand>(poolId);
 		ptr->set(target, returnValue);
 		return ptr;
@@ -3533,7 +3542,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUnmapBufferAsyncCommand>(poolId);
 		ptr->set(target);
 		return ptr;
@@ -3563,7 +3572,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, const PoolBufferPointer& buffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteBuffersCommand>(poolId);
 		ptr->set(n, buffers);
 		return ptr;
@@ -3597,7 +3606,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer,
 		GLenum access, GLenum format)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindImageTextureCommand>(poolId);
 		ptr->set(unit, texture, level, layered, layer, access, format);
 		return ptr;
@@ -3640,7 +3649,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLbitfield barriers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlMemoryBarrierCommand>(poolId);
 		ptr->set(barriers);
 		return ptr;
@@ -3670,7 +3679,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get()
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureBarrierCommand>(poolId);
 		ptr->set();
 		return ptr;
@@ -3697,7 +3706,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get()
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureBarrierNVCommand>(poolId);
 		ptr->set();
 		return ptr;
@@ -3724,7 +3733,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum name, GLuint index, const GLubyte*& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetStringiCommand>(poolId);
 		ptr->set(name, index, returnValue);
 		return ptr;
@@ -3758,7 +3767,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizei numAttachments, const PoolBufferPointer& attachments)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlInvalidateFramebufferCommand>(poolId);
 		ptr->set(target, numAttachments, attachments);
 		return ptr;
@@ -3793,7 +3802,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizeiptr size, const PoolBufferPointer& data, GLbitfield flags)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBufferStorageCommand>(poolId);
 		ptr->set(target, size, data, flags);
 		return ptr;
@@ -3830,7 +3839,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum condition, GLbitfield flags, GLsync& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlFenceSyncCommand>(poolId);
 		ptr->set(condition, flags, returnValue);
 		return ptr;
@@ -3864,7 +3873,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsync sync, GLbitfield flags, GLuint64 timeout)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlClientWaitSyncCommand>(poolId);
 		ptr->set(sync, flags, timeout);
 		return ptr;
@@ -3898,7 +3907,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsync sync)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDeleteSyncCommand>(poolId);
 		ptr->set(sync);
 		return ptr;
@@ -3928,7 +3937,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, const GLchar* uniformBlockName, GLuint& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetUniformBlockIndexCommand>(poolId);
 		ptr->set(program, uniformBlockName, returnValue);
 		return ptr;
@@ -3962,7 +3971,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlUniformBlockBindingCommand>(poolId);
 		ptr->set(program, uniformBlockIndex, uniformBlockBinding);
 		return ptr;
@@ -3996,7 +4005,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLuint uniformBlockIndex, GLenum pname, GLint* params)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetActiveUniformBlockivCommand>(poolId);
 		ptr->set(program, uniformBlockIndex, pname, params);
 		return ptr;
@@ -4033,7 +4042,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLsizei uniformCount, const GLchar* const* uniformNames,
 		GLuint* uniformIndices)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetUniformIndicesCommand>(poolId);
 		ptr->set(program, uniformCount, uniformNames, uniformIndices);
 		return ptr;
@@ -4071,7 +4080,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLsizei uniformCount, const GLuint* uniformIndices, GLenum pname,
 		GLint* params)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetActiveUniformsivCommand>(poolId);
 		ptr->set(program, uniformCount, uniformIndices, pname, params);
 		return ptr;
@@ -4110,7 +4119,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLuint index, GLuint buffer)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBindBufferBaseCommand>(poolId);
 		ptr->set(target, index, buffer);
 		return ptr;
@@ -4144,7 +4153,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLintptr offset, GLsizeiptr size, const PoolBufferPointer& data)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlBufferSubDataCommand>(poolId);
 		ptr->set(target, offset, size, data);
 		return ptr;
@@ -4181,7 +4190,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLsizei bufSize, GLsizei* length, GLenum* binaryFormat, void* binary)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlGetProgramBinaryCommand>(poolId);
 		ptr->set(program, bufSize, length, binaryFormat, binary);
 		return ptr;
@@ -4219,7 +4228,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLenum binaryFormat, const PoolBufferPointer& binary, GLsizei length)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlProgramBinaryCommand>(poolId);
 		ptr->set(program, binaryFormat, binary, length);
 		return ptr;
@@ -4256,7 +4265,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint program, GLenum pname, GLint value)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlProgramParameteriCommand>(poolId);
 		ptr->set(program, pname, value);
 		return ptr;
@@ -4290,7 +4299,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTexStorage2DCommand>(poolId);
 		ptr->set(target, levels, internalformat, width, height);
 		return ptr;
@@ -4328,7 +4337,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint texture, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureStorage2DCommand>(poolId);
 		ptr->set(texture, levels, internalformat, width, height);
 		return ptr;
@@ -4367,7 +4376,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLuint texture, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
 		GLsizei height, GLenum format, GLenum type, const PoolBufferPointer& pixels)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureSubImage2DUnbufferedCommand>(poolId);
 		ptr->set(texture, level, xoffset, yoffset, width, height, format, type, pixels);
 		return ptr;
@@ -4417,7 +4426,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLuint texture, GLenum target, GLsizei samples, GLenum internalformat,
 		GLsizei width, GLsizei height, GLboolean fixedsamplelocations)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureStorage2DMultisampleCommand>(poolId);
 		ptr->set(texture, target, samples, internalformat, width, height, fixedsamplelocations);
 		return ptr;
@@ -4461,7 +4470,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint texture, GLenum pname, GLint param)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureParameteriCommand>(poolId);
 		ptr->set(texture, pname, param);
 		return ptr;
@@ -4495,7 +4504,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint texture, GLenum pname, GLfloat param)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlTextureParameterfCommand>(poolId);
 		ptr->set(texture, pname, param);
 		return ptr;
@@ -4529,7 +4538,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLsizei n, GLuint* textures)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCreateTexturesCommand>(poolId);
 		ptr->set(target, n, textures);
 		return ptr;
@@ -4563,7 +4572,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* buffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCreateBuffersCommand>(poolId);
 		ptr->set(n, buffers);
 		return ptr;
@@ -4595,7 +4604,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLsizei n, GLuint* framebuffers)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCreateFramebuffersCommand>(poolId);
 		ptr->set(n, framebuffers);
 		return ptr;
@@ -4627,7 +4636,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLuint framebuffer, GLenum attachment, GLuint texture, GLint level)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlNamedFramebufferTextureCommand>(poolId);
 		ptr->set(framebuffer, attachment, texture, level);
 		return ptr;
@@ -4664,7 +4673,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type,
 		const u16* indices, GLint basevertex)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDrawRangeElementsBaseVertexCommand>(poolId);
 		ptr->set(mode, start, end, count, type, indices, basevertex);
 		return ptr;
@@ -4707,7 +4716,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLintptr offset, GLsizeiptr length)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlFlushMappedBufferRangeCommand>(poolId);
 		ptr->set(target, offset, length);
 		return ptr;
@@ -4741,7 +4750,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get()
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlFinishCommand>(poolId);
 		ptr->set();
 		return ptr;
@@ -4769,7 +4778,7 @@ public:
 
     static std::shared_ptr<OpenGlCommand> get()
     {
-        static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+        static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
         auto ptr = getFromPool<GlFlushCommand>(poolId);
         ptr->set();
         return ptr;
@@ -4797,7 +4806,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, GLint level, GLenum internalformat, GLint x, GLint y, GLsizei width, GLsizei height, GLint border)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlCopyTexImage2DCommand>(poolId);
 		ptr->set(target, level, internalformat, x, y, width, height, border);
 		return ptr;
@@ -4841,7 +4850,7 @@ class GlDebugMessageCallbackCommand : public OpenGlCommand
 
 	static std::shared_ptr<OpenGlCommand> get(GLDEBUGPROC callback, const void *userParam)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDebugMessageCallbackCommand>(poolId);
 		ptr->set(callback, userParam);
 		return ptr;
@@ -4873,7 +4882,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum source, GLenum type, GLenum severity, GLsizei count, const GLuint *ids, GLboolean enabled)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlDebugMessageControlCommand>(poolId);
 		ptr->set(source, type, severity, count, ids, enabled);
 		return ptr;
@@ -4913,7 +4922,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, void* image)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlEGLImageTargetTexture2DOESCommand>(poolId);
 		ptr->set(target, image);
 		return ptr;
@@ -4945,7 +4954,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(GLenum target, void* image)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<GlEGLImageTargetRenderbufferStorageOESCommand>(poolId);
 		ptr->set(target, image);
 		return ptr;
@@ -4977,7 +4986,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get()
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<ShutdownCommand>(poolId);
 		return ptr;
 	}
@@ -5009,7 +5018,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(const AHardwareBuffer *buffer, EGLClientBuffer& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<EglGetNativeClientBufferANDROIDCommand>(poolId);
 		ptr->set(buffer, returnValue);
 		return ptr;
@@ -5043,7 +5052,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(m64p_error& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoInitCommand>(poolId);
 		ptr->set(returnValue);
 		return ptr;
@@ -5074,7 +5083,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get()
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoQuitCommand>(poolId);
 		ptr->set();
 		return ptr;
@@ -5104,7 +5113,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(int screenWidth, int screenHeight, int bitsPerPixel, m64p_video_mode mode,
 		m64p_video_flags flags, m64p_error& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoSetVideoModeCommand>(poolId);
 		ptr->set(screenWidth, screenHeight, bitsPerPixel, mode, flags, returnValue);
 		return ptr;
@@ -5153,7 +5162,7 @@ public:
 	static std::shared_ptr<OpenGlCommand> get(int screenWidth, int screenHeight, int refreshRate, int bitsPerPixel, m64p_video_mode mode,
 		m64p_video_flags flags, m64p_error& returnValue)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoSetVideoModeWithRateCommand>(poolId);
 		ptr->set(screenWidth, screenHeight, refreshRate, bitsPerPixel, mode, flags, returnValue);
 		return ptr;
@@ -5203,7 +5212,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(m64p_GLattr attribute, int value)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoGLSetAttributeCommand>(poolId);
 		ptr->set(attribute, value);
 		return ptr;
@@ -5237,7 +5246,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(m64p_GLattr attribute, int* value)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoGLGetAttributeCommand>(poolId);
 		ptr->set(attribute, value);
 		return ptr;
@@ -5271,7 +5280,7 @@ public:
 
 	static std::shared_ptr<OpenGlCommand> get(std::function<void()> swapBuffersCallback)
 	{
-		static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+		static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 		auto ptr = getFromPool<CoreVideoGLSwapBuffersCommand>(poolId);
 		ptr->set(swapBuffersCallback);
 		return ptr;
@@ -5283,6 +5292,9 @@ public:
 		::CoreVideo_GL_SwapBuffers();
 #else
 		libretro_swap_buffer = true;
+#ifdef N64A35_STATS
+		{ extern volatile long long n64_glthread_ns; struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t); n64_glthread_ns=t.tv_sec*1000000000LL+t.tv_nsec; }
+#endif
 		if(EnableThreadedRenderer)
 		{
 			co_switch(retro_thread);
@@ -5311,7 +5323,7 @@ private:
 
 		static std::shared_ptr<OpenGlCommand> get(bool& returnValue)
 		{
-			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+			static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 			auto ptr = getFromPool<WindowsStartCommand>(poolId);
 			ptr->set(returnValue);
 			return ptr;
@@ -5341,7 +5353,7 @@ private:
 
 		static std::shared_ptr<OpenGlCommand> get()
 		{
-			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+			static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 			auto ptr = getFromPool<WindowsStopCommand>(poolId);
 			ptr->set();
 			return ptr;
@@ -5368,7 +5380,7 @@ private:
 
 		static std::shared_ptr<OpenGlCommand> get(std::function<void()> swapBuffersCallback)
 		{
-			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+			static int poolId = OpenGlCommandPool::get().getNextAvailablePool(); N64CNT_HIT();
 			auto ptr = getFromPool<WindowsSwapBuffersCommand>(poolId);
 			ptr->set(swapBuffersCallback);
 			return ptr;

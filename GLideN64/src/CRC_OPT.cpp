@@ -1,3 +1,4 @@
+#include <string.h>
 #include "CRC.h"
 #define XXH_INLINE_ALL
 #include "xxHash/xxhash.h"
@@ -53,10 +54,19 @@ u64 CRC_Calculate( u64 crc, const void * buffer, u32 count )
 
 u64 CRC_CalculatePalette( u64 crc, const void * buffer, u32 count )
 {
-	u8 *p = (u8*) buffer;
-	while (count--) {
-		crc = XXH3_64bits_withSeed(p, 2, crc);
-		p += 8;
+	// Gather the 2-byte entries (stride 8) and hash once instead of one
+	// XXH3 call per entry. Hash values differ from before; they are only
+	// used as in-memory texture cache keys (gDP.paletteCRC16/256).
+	const u8 *p = (const u8*) buffer;
+	u16 tmp[256];
+	if (count > 256) {
+		while (count--) {
+			crc = XXH3_64bits_withSeed(p, 2, crc);
+			p += 8;
+		}
+		return crc;
 	}
-	return crc;
+	for (u32 i = 0; i < count; ++i, p += 8)
+		memcpy(&tmp[i], p, 2);
+	return XXH3_64bits_withSeed(tmp, count * 2, crc);
 }

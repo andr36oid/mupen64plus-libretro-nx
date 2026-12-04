@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <vector>
+#include <atomic>
 
 
 namespace opengl {
@@ -23,7 +24,7 @@ namespace opengl {
 		void setObjectId(int _objectId);
 	private:
 
-		bool m_inUse;
+		std::atomic<bool> m_inUse;
 		int m_poolId;
 		int m_objectId;
 	};

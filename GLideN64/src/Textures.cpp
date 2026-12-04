@@ -1,3 +1,6 @@
+#ifdef N64A35_STATS
+extern "C" { unsigned n64_tex_count; }
+#endif
 #include <assert.h>
 #include <memory.h>
 #include <algorithm>
@@ -804,6 +807,9 @@ void TextureCache::_checkHdTexLimit()
 
 void TextureCache::_checkCacheSize()
 {
+#ifdef N64A35_STATS
+	n64_tex_count = m_textures.size();
+#endif
 	size_t m_maxCacheSize = MaxTxCacheSize;
 	if (m_textures.size() >= m_maxCacheSize) {
 		CachedTexture& clsTex = m_textures.back();

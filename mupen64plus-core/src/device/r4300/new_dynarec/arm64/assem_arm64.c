@@ -333,12 +333,32 @@ static void add_literal(uintptr_t addr,uintptr_t val)
   literalcount++;
 }
 
+/* A35 fork: links may also patch conditional branches (b.cond, +/-1MB). */
+static int a64_is_b(u_int op) { return (op&0xFC000000)==0x14000000; }
+static int a64_is_bcond(u_int op) { return (op&0xFF000010)==0x54000000; }
+static intptr_t a64_branch_dest(u_int *p)
+{
+  if(a64_is_b(*p)) return (intptr_t)p+(((signed int)(*p<<6)>>6)<<2);
+  return (intptr_t)p+(((signed int)(*p<<8)>>13)<<2);
+}
+// can the branch at src (rw address) be pointed at addr (rw address)?
+static int a64_can_link(void *src, void *addr)
+{
+  u_int op=*(u_int*)src;
+  intptr_t off=(intptr_t)addr-(intptr_t)src;
+  if(a64_is_b(op)) return 1;
+#ifdef N64A35_NO_BCOND_LINK
+  return 0;
+#endif
+  if(a64_is_bcond(op)) return off>=-1048576LL&&off<1048576LL;
+  return 0;
+}
+
 static void *add_pointer(void *src, void* addr)
 {
   int *ptr=(int*)src;
-  assert((*ptr&0xFC000000)==0x14000000); //b
-  int offset=((signed int)(*ptr<<6)>>6)<<2;
-  int *ptr2=(int*)((intptr_t)ptr+offset);
+  assert(a64_is_b(*ptr)||a64_is_bcond(*ptr));
+  int *ptr2=(int*)a64_branch_dest((u_int*)ptr);
   assert((ptr2[0]&0xFFE00000)==0x52A00000); //movz
   assert((ptr2[1]&0xFFE00000)==0x72800000); //movk
   assert((ptr2[2]&0x9f000000)==0x10000000); //adr
@@ -354,7 +374,7 @@ static void *kill_pointer(void *stub)
   assert((*ptr&0x9f000000)==0x10000000); //adr
   int offset=(((signed int)(*ptr<<8)>>13)<<2)|((*ptr>>29)&0x3);
   int *i_ptr=(int*)((intptr_t)ptr+offset);
-  assert((*i_ptr&0xfc000000)==0x14000000); //b
+  assert(a64_is_b(*i_ptr)||a64_is_bcond(*i_ptr));
   set_jump_target((intptr_t)i_ptr,(intptr_t)stub);
   
   intptr_t ptr_rx=((intptr_t)i_ptr-(intptr_t)base_addr)+(intptr_t)base_addr_rx;
@@ -368,8 +388,8 @@ static intptr_t get_pointer(void *stub)
   assert((*ptr&0x9f000000)==0x10000000); //adr
   int offset=(((signed int)(*ptr<<8)>>13)<<2)|((*ptr>>29)&0x3);
   int *i_ptr=(int*)((intptr_t)ptr+offset);
-  assert((*i_ptr&0xfc000000)==0x14000000); //b
-  return (intptr_t)i_ptr+(((signed int)(*i_ptr<<6)>>6)<<2);
+  assert(a64_is_b(*i_ptr)||a64_is_bcond(*i_ptr));
+  return a64_branch_dest((u_int*)i_ptr);
 }
 
 /* Register allocation */
@@ -4576,7 +4596,7 @@ static void do_clear_cache(void)
 
 static void invalidate_addr(u_int addr)
 {
-  invalidate_block(addr>>12);
+  ST(st_inv_wr); invalidate_block(addr>>12);
 }
 
 // CPU-architecture-specific initialization

@@ -33,6 +33,11 @@ namespace opengl {
 
 	void OpenGlCommand::performCommand()
 	{
+		// A35 fork: commands nobody waits for need no lock (pool reuse is guarded by the atomic in-use flag)
+		if (!m_synced) {
+			performCommandSingleThreaded();
+			return;
+		}
 		std::unique_lock<std::mutex> lock(m_condvarMutex);
 		performCommandSingleThreaded();
 		if (m_synced) {
@@ -50,6 +55,8 @@ namespace opengl {
 
 	void OpenGlCommand::waitOnCommand()
 	{
+		if (!m_synced)
+			return;
 		std::unique_lock<std::mutex> lock(m_condvarMutex);
 
 		if (m_synced && !m_executed) {

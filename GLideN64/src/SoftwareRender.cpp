@@ -352,6 +352,21 @@ f32 renderTriangles(const SPVertex * _pVertices, const u16 * _pElements, u32 _nu
 	return maxY;
 }
 
+static
+void rasteriseClip(const vertexclip* pVtxClip, bool clockwise, f32 & maxY)
+{
+	int dzdx = calcDzDx(pVtxClip);
+	vertexi vdraw[3];
+	for (u32 k = 0; k < 3; ++k) {
+		const u32 idx = clockwise ? k : 3 - k - 1;
+		maxY = std::max(maxY, pVtxClip[idx].y);
+		vdraw[k].x = floatToFixed16(pVtxClip[idx].x);
+		vdraw[k].y = floatToFixed16(pVtxClip[idx].y);
+		vdraw[k].z = floatToFixed16(pVtxClip[idx].z);
+	}
+	Rasterize(vdraw, 3, dzdx);
+}
+
 f32 renderAndDrawTriangles(const SPVertex *_pVertices,
 	const u16 *_pElements,
 	u32 _numElements,
@@ -362,13 +377,123 @@ f32 renderAndDrawTriangles(const SPVertex *_pVertices,
 		return 0.0f;
 
 	f32 maxY = 0.0f;
-	std::vector<SPVertex> vResult;
-	vResult.reserve(_numElements * 3);
 
 	//Current depth buffer can be null if we are loading from a save state
 	const bool needResterise = (depthBufferList().getCurrent() != nullptr &&
 		config.frameBufferEmulation.copyDepthToRDRAM == Config::cdSoftwareRender &&
 		gDP.otherMode.depthUpdate != 0);
+
+	// Indexed fast path. Barycentric coords (bc0/bc1) are only read when the
+	// GPU coverage path is active (dual source blending or framebuffer fetch).
+	// Without it, unclipped triangles can keep the original shared vertices and
+	// only the index list is filtered; clipped output is appended after them.
+	// Same triangles in the same order, about 1/2 to 1/3 of the vertex bytes.
+	if (_pElements != nullptr &&
+		!graphics::Context::DualSourceBlending &&
+		!graphics::Context::FramebufferFetchColor) {
+		static std::vector<u16> sIndices;
+		static std::vector<SPVertex> sClipped;
+		static std::vector<SPVertex> sAll;
+		sIndices.clear();
+		sClipped.clear();
+
+		u32 maxIdx = 0;
+		for (u32 i = 0; i < _numElements; ++i)
+			maxIdx = std::max<u32>(maxIdx, _pElements[i]);
+		const u32 base = maxIdx + 1;
+
+		for (u32 i = 0; i < _numElements; i += 3) {
+			u32 orbits = 0;
+			const SPVertex* vsrc[3];
+			for (u32 j = 0; j < 3; ++j) {
+				vsrc[j] = &_pVertices[_pElements[i + j]];
+				orbits |= vsrc[j]->clip;
+			}
+
+			if (orbits == 0) {
+				vertexclip vclip[3];
+				bool clockwise = true;
+				if (!calcScreenCoordinates(vsrc, vclip, 3, clockwise)) {
+					_statistics.drawnTris--;
+					_statistics.culledTris++;
+					continue;
+				}
+				sIndices.push_back(_pElements[i + 0]);
+				sIndices.push_back(_pElements[i + 1]);
+				sIndices.push_back(_pElements[i + 2]);
+				if (needResterise)
+					rasteriseClip(vclip, clockwise, maxY);
+				else {
+					for (u32 k = 0; k < 3; ++k)
+						maxY = std::max(maxY, vclip[k].y);
+				}
+			} else {
+				SPVertex vCopy[3];
+				for (u32 k = 0; k < 3; ++k) {
+					SPVertex& v = vCopy[k];
+					v = *vsrc[k];
+					v.bc0 = (k % 3 == 0) ? 1.0f : 0.0f;
+					v.bc1 = (k % 3 == 1) ? 1.0f : 0.0f;
+				}
+				const size_t prevNumVtx = sClipped.size();
+				clipInHomogeneousSpace(vCopy, sClipped);
+				const size_t numVertex = sClipped.size() - prevNumVtx;
+				if (numVertex == 0) {
+					_statistics.drawnTris--;
+					_statistics.clippedTris++;
+					continue;
+				}
+				std::vector<vertexclip> vclip(numVertex);
+				const bool cull = ((orbits & CLIP_W) == 0);
+				bool clockwise = true;
+				if (!calcScreenCoordinates(sClipped.data() + prevNumVtx, vclip.data(), numVertex, cull, clockwise)) {
+					sClipped.resize(prevNumVtx);
+					_statistics.drawnTris--;
+					_statistics.culledTris++;
+					continue;
+				}
+				for (size_t k = 0; k < numVertex; ++k)
+					sIndices.push_back(static_cast<u16>(base + prevNumVtx + k));
+				if (needResterise) {
+					for (size_t l = 0; l < numVertex; l += 3)
+						rasteriseClip(vclip.data() + l, clockwise, maxY);
+				} else {
+					for (const vertexclip& v : vclip)
+						maxY = std::max(maxY, v.y);
+				}
+			}
+		}
+
+		if (sIndices.empty())
+			return maxY;
+
+		graphics::Context::DrawTriangleParameters triParams;
+		triParams.mode = graphics::drawmode::TRIANGLES;
+		triParams.flatColors = _flatColors;
+		triParams.combiner = currentCombiner();
+		triParams.elementsType = graphics::datatype::UNSIGNED_SHORT;
+		triParams.elementsCount = static_cast<u32>(sIndices.size());
+		triParams.elements = sIndices.data();
+		if (sClipped.empty()) {
+			// Common case: no copy of vertex data at all.
+			triParams.verticesCount = base;
+			triParams.vertices = const_cast<SPVertex*>(_pVertices);
+		} else {
+			sAll.assign(_pVertices, _pVertices + base);
+			sAll.insert(sAll.end(), sClipped.begin(), sClipped.end());
+			triParams.verticesCount = static_cast<u32>(sAll.size());
+			triParams.vertices = sAll.data();
+		}
+		gfxContext.drawTriangles(triParams);
+		return maxY;
+	}
+
+	// Reused across calls: the draw call copies the data (client arrays are
+	// copied by the threaded wrapper or the driver, VBO path copies into the
+	// stream buffer), so a per call heap allocation is not needed.
+	static std::vector<SPVertex> vResult;
+	vResult.clear();
+	vResult.reserve(_numElements + 32);
 
 	auto rasterise = [&maxY](const vertexclip* pVtxClip, bool clockwise)
 	{

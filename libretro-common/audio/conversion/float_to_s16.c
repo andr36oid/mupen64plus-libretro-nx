@@ -31,7 +31,7 @@
 #include <features/features_cpu.h>
 #include <audio/conversion/float_to_s16.h>
 
-#if (defined(__ARM_NEON__) || defined(HAVE_NEON))
+#if (defined(__ARM_NEON__) || defined(HAVE_NEON) || defined(__aarch64__))
 static bool float_to_s16_neon_enabled = false;
 #ifdef HAVE_ARM_NEON_ASM_OPTIMIZATIONS
 void convert_float_s16_asm(int16_t *out,
@@ -87,7 +87,12 @@ void convert_float_to_s16_init_simd(void)
 {
    uint64_t cpu = cpu_features_get();
 
+#if defined(__aarch64__)
+   (void)cpu;
+   if (1)
+#else
    if (cpu & RETRO_SIMD_NEON)
+#endif
       float_to_s16_neon_enabled = true;
 }
 #else

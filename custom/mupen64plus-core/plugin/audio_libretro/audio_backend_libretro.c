@@ -273,14 +273,14 @@ static void aiLenChanged(void* user_data, const void* buffer, size_t size)
    uint8_t *p        = (uint8_t*)buffer;
 
    /* Byte swap - handles endianness and channel order from N64 format */
-   for (i = 0; i < size; i += 4)
+   /* Swapping byte 0<->2 and 1<->3 is a 16-bit rotate of each word.
+    * The buffer lives in RDRAM and is 8-byte aligned (AI DMA). */
+   for (i = 0; i + 4 <= size; i += 4)
    {
-      p[i ] ^= p[i + 2];
-      p[i + 2] ^= p[i ];
-      p[i ] ^= p[i + 2];
-      p[i + 1] ^= p[i + 3];
-      p[i + 3] ^= p[i + 1];
-      p[i + 1] ^= p[i + 3];
+      uint32_t w;
+      memcpy(&w, p + i, 4);
+      w = (w << 16) | (w >> 16);
+      memcpy(p + i, &w, 4);
    }
 
 #ifdef __APPLE__

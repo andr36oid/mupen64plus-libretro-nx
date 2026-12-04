@@ -14,7 +14,25 @@ extern "C" {
 	}
 }
 
+#ifdef N64A35_PGO_GEN
+extern "C" { int __llvm_profile_write_file(void); void __llvm_profile_set_filename(const char *); }
+#endif
 namespace opengl {
+#ifdef N64A35_STATS
+	static const char* n64c_names[512]; static unsigned n64c_count[512]; static int n64c_n;
+	int n64cnt_register(const char* n){ n64c_names[n64c_n]=n; return n64c_n++; }
+	void n64cnt_hit(int i){ n64c_count[i]++; }
+	volatile long long n64_glthread_ns;
+	extern "C" unsigned n64_tex_count;
+	static long long n64_now(clockid_t c){ struct timespec t; clock_gettime(c,&t); return t.tv_sec*1000000000LL+t.tv_nsec; }
+	void n64cnt_frame(){ static int f; static long long e0,g0,w0; if(++f<100) return; f=0; char buf[1024]; int o=0;
+		long long e=n64_now(CLOCK_THREAD_CPUTIME_ID), g=n64_glthread_ns, w=n64_now(CLOCK_MONOTONIC);
+		if(w0) __android_log_print(ANDROID_LOG_WARN,"n64gl","cost per frame: emu %.2f ms gl %.2f ms wall %.2f ms textures %u", (e-e0)/1e8,(g-g0)/1e8,(w-w0)/1e8, n64_tex_count);
+		e0=e; g0=g; w0=w;
+		for(int i=0;i<n64c_n;i++){ if(n64c_count[i]>=100){ const char* n=strstr(n64c_names[i],"opengl::"); n=n?n+8:n64c_names[i]; const char* e=strstr(n,"::get"); int l=e?(int)(e-n):20; o+=snprintf(buf+o,sizeof(buf)-o,"%.*s=%u ",l,n,n64c_count[i]/100); if(o>900) break;} n64c_count[i]=0; }
+		__android_log_print(ANDROID_LOG_WARN,"n64gl","per frame: %s",buf); }
+#endif
+
 
 	bool FunctionWrapper::m_threaded_wrapper = false;
 	bool FunctionWrapper::m_shutdown = false;
@@ -30,6 +48,45 @@ namespace opengl {
 	BlockingReaderWriterQueue<std::shared_ptr<OpenGlCommand>> FunctionWrapper::m_commandQueue;
 	BlockingReaderWriterQueue<std::shared_ptr<OpenGlCommand>> FunctionWrapper::m_commandQueueHighPriority;
 
+
+	// Texture names made ahead of time on the GL thread, so a texture cache miss
+	// does not wait for a synced glGenTextures round trip. Producer: GL thread.
+	// Consumer: emu thread. Single producer, single consumer.
+	static ReaderWriterQueue<GLuint> s_texNamePool(256);
+	static std::atomic<bool> s_texNameRefillQueued(false);
+	static const int TEX_NAME_REFILL = 64;
+	static const size_t TEX_NAME_LOW = 16;
+
+	class GlTexNamePoolRefillCommand : public OpenGlCommand
+	{
+	public:
+		GlTexNamePoolRefillCommand() :
+			OpenGlCommand(false, false, "texNamePoolRefill")
+		{
+		}
+
+		static std::shared_ptr<OpenGlCommand> get()
+		{
+			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+			return getFromPool<GlTexNamePoolRefillCommand>(poolId);
+		}
+
+		void commandToExecute() override
+		{
+			GLuint names[TEX_NAME_REFILL];
+			ptrGenTextures(TEX_NAME_REFILL, names);
+			for (int i = 0; i < TEX_NAME_REFILL; ++i)
+				s_texNamePool.enqueue(names[i]);
+			s_texNameRefillQueued.store(false, std::memory_order_release);
+		}
+	};
+
+	static void texNamePoolDrop()
+	{
+		GLuint name;
+		while (s_texNamePool.try_dequeue(name)) {}
+		s_texNameRefillQueued.store(false, std::memory_order_release);
+	}
 
 	void FunctionWrapper::executeCommand(std::shared_ptr<OpenGlCommand> _command)
 	{
@@ -501,8 +558,16 @@ namespace opengl {
 
 	void FunctionWrapper::wrGenTextures(GLsizei n, GLuint* textures)
 	{
-		if (m_threaded_wrapper)
-			executePriorityCommand(GlGenTexturesCommand::get(n, textures));
+		if (m_threaded_wrapper) {
+			GLsizei got = 0;
+			while (got < n && s_texNamePool.try_dequeue(textures[got]))
+				++got;
+			if (s_texNamePool.size_approx() < TEX_NAME_LOW &&
+				!s_texNameRefillQueued.exchange(true, std::memory_order_acq_rel))
+				executeCommand(GlTexNamePoolRefillCommand::get());
+			if (got < n)
+				executePriorityCommand(GlGenTexturesCommand::get(n - got, textures + got));
+		}
 		else
 			ptrGenTextures(n, textures);
 	}
@@ -1470,6 +1535,7 @@ namespace opengl {
 		if (m_threaded_wrapper) {
 			executeCommand(CoreVideoQuitCommand::get());
 			executeCommand(ShutdownCommand::get());
+			texNamePoolDrop();
 		}
 		else
 			CoreVideoQuitCommand::get()->performCommandSingleThreaded();
@@ -1526,6 +1592,15 @@ namespace opengl {
 
 	void FunctionWrapper::CoreVideo_GL_SwapBuffers()
 	{
+#ifdef N64A35_STATS
+		n64cnt_frame();
+#endif
+#ifdef N64A35_PGO_GEN
+		{ // A35 fork: instrumented builds dump their profile every 500 swaps (RetroArch gets force-stopped, no atexit)
+			static unsigned n; if ((++n % 500) == 0) { static bool named;
+				if (!named) { __llvm_profile_set_filename("/data/user/0/com.retroarch/cache/n64pgo-%p.profraw"); named = true; }
+				__llvm_profile_write_file(); } }
+#endif
 		++m_swapBuffersQueued;
 
 		if (m_threaded_wrapper)
@@ -1551,6 +1626,7 @@ namespace opengl {
 		if (m_threaded_wrapper) {
 			executeCommand(WindowsStopCommand::get());
 			executeCommand(ShutdownCommand::get());
+			texNamePoolDrop();
 		} else
 			WindowsStopCommand::get()->performCommandSingleThreaded();
 

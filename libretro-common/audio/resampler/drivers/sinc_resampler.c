@@ -85,7 +85,7 @@ typedef struct rarch_sinc_resampler
    float kaiser_beta;
 } rarch_sinc_resampler_t;
 
-#if (defined(__ARM_NEON__) || defined(HAVE_NEON))
+#if (defined(__ARM_NEON__) || defined(HAVE_NEON) || defined(__aarch64__))
 
 #ifdef HAVE_ARM_NEON_ASM_OPTIMIZATIONS
 void process_sinc_neon_asm(float *out, const float *left,
@@ -938,7 +938,7 @@ static void *resampler_sinc_new(const struct resampler_config *config,
    else
 #endif
    {
-#if (defined(__ARM_NEON__) || defined(HAVE_NEON))
+#if (defined(__ARM_NEON__) || defined(HAVE_NEON) || defined(__aarch64__))
       re->taps     = (re->taps + 7) & ~7;
 #else
       re->taps     = (re->taps + 3) & ~3;
@@ -994,9 +994,13 @@ static void *resampler_sinc_new(const struct resampler_config *config,
          sinc_resampler.process = resampler_sinc_process_sse_kaiser;
 #endif
    }
+#if defined(__aarch64__)
+   else if (1) /* ASIMD is mandatory on AArch64; the cpu probe never reports NEON there */
+#else
    else if (mask & RESAMPLER_SIMD_NEON)
+#endif
    {
-#if (defined(__ARM_NEON__) || defined(HAVE_NEON))
+#if (defined(__ARM_NEON__) || defined(HAVE_NEON) || defined(__aarch64__))
 #ifdef HAVE_ARM_NEON_ASM_OPTIMIZATIONS
       if (window_type != SINC_WINDOW_KAISER)
          sinc_resampler.process = resampler_sinc_process_neon;

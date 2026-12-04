@@ -1,3 +1,6 @@
+#ifdef N64A35_STATS
+#include <android/log.h>
+#endif
 #include <algorithm>
 #include <assert.h>
 #include <Log.h>
@@ -72,6 +75,9 @@ void ContextImpl::init()
 	}
 
 	{
+#ifdef N64A35_STATS
+		__android_log_print(ANDROID_LOG_WARN,"n64gl","GLInfo ver=%d gles=%d bufferStorage=%d baseVertex=%d fetch=%d shaderStorage=%d imageTextures=%d eglImage=%d", m_glInfo.majorVersion*10+m_glInfo.minorVersion, m_glInfo.isGLESX, m_glInfo.bufferStorage, m_glInfo.drawElementsBaseVertex, m_glInfo.ext_fetch, m_glInfo.shaderStorage, m_glInfo.imageTextures, m_glInfo.eglImage);
+#endif
 #ifndef FORCE_UNBUFFERED_DRAWER
 		if (!m_glInfo.isGLESX || (m_glInfo.bufferStorage && m_glInfo.drawElementsBaseVertex))
 			m_graphicsDrawer.reset(new BufferedDrawer(m_glInfo, m_cachedFunctions->getCachedVertexAttribArray(), m_cachedFunctions->getCachedBindBuffer()));

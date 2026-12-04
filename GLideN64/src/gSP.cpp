@@ -508,7 +508,9 @@ static void processDirectionalLight(const bool useFirstColor, u32 i, SPVertex& v
 template <u32 VNUM>
 void gSPLightVertexStandard(u32 v, SPVertex * spVtx)
 {
-#ifndef __NEON_OPT
+	// The NEON lighting path ignores lights.rgb2 (alternating light colours),
+	// so arm64 keeps the scalar version.
+#if !defined(__NEON_OPT) || defined(__aarch64__)
 	if (!isHWLightingAllowed()) {
 		for(int j = 0; j < VNUM; ++j) {
 			SPVertex & vtx = spVtx[v+j];
