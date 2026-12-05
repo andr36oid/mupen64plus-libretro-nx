@@ -3805,6 +3805,12 @@ static void wb_dirtys(signed char i_regmap[],uint64_t i_is32,uint64_t i_dirty)
       if(((i_regmap[hr]&63)>0)&&((i_regmap[hr]&63)<CSREG)) {
         if((i_dirty>>hr)&1) {
           if(i_regmap[hr]<64) {
+            #ifdef HAVE_STOREREG_SEXT
+            if(((i_is32>>i_regmap[hr])&1) && i_regmap[hr]<FSREG) {
+              emit_storereg_sext(i_regmap[hr],hr);
+              continue;
+            }
+            #endif
             emit_storereg(i_regmap[hr],hr);
             if(((i_is32>>i_regmap[hr])&1)) {
               #ifdef DESTRUCTIVE_WRITEBACK
@@ -3838,6 +3844,12 @@ static void wb_needed_dirtys(signed char i_regmap[],uint64_t i_is32,uint64_t i_d
         if(i_regmap[hr]==regs[t].regmap_entry[hr] && ((regs[t].dirty>>hr)&1) && !(((i_is32&~regs[t].was32&~unneeded_reg_upper[t])>>(i_regmap[hr]&63))&1)) {
           if((i_dirty>>hr)&1) {
             if(i_regmap[hr]<64) {
+              #ifdef HAVE_STOREREG_SEXT
+              if(((i_is32>>i_regmap[hr])&1) && i_regmap[hr]<FSREG) {
+                emit_storereg_sext(i_regmap[hr],hr);
+                continue;
+              }
+              #endif
               emit_storereg(i_regmap[hr],hr);
               if(((i_is32>>i_regmap[hr])&1)) {
                 #ifdef DESTRUCTIVE_WRITEBACK
@@ -3949,6 +3961,12 @@ static void store_regs_bt(signed char i_regmap[],uint64_t i_is32,uint64_t i_dirt
             if((i_dirty>>hr)&1) {
               if(i_regmap[hr]<64) {
                 if(!((unneeded_reg[t]>>i_regmap[hr])&1)) {
+                  #ifdef HAVE_STOREREG_SEXT
+                  if(((i_is32>>i_regmap[hr])&1) && !((unneeded_reg_upper[t]>>i_regmap[hr])&1) && i_regmap[hr]<FSREG) {
+                    emit_storereg_sext(i_regmap[hr],hr);
+                    continue;
+                  }
+                  #endif
                   emit_storereg(i_regmap[hr],hr);
                   if(((i_is32>>i_regmap[hr])&1) && !((unneeded_reg_upper[t]>>i_regmap[hr])&1)) {
                     #ifdef DESTRUCTIVE_WRITEBACK

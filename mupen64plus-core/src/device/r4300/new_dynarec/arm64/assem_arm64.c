@@ -1392,6 +1392,23 @@ static void emit_storereg(int r, int hr)
   output_w32(0xb9000000|((offset>>2)<<10)|(FP<<5)|hr);
 }
 
+// Store a 32-bit guest register sign-extended to all 64 bits: one store
+// instead of "str w; asr; str w". Clobbers HOST_TEMPREG, like the old sequence.
+#define HAVE_STOREREG_SEXT 1
+static void emit_storereg_sext(int r, int hr)
+{
+  assert(r>0&&r<FSREG);
+  u_int offset = fp_regs+(r<<3);
+  if(r==HIREG) offset=fp_hi;
+  if(r==LOREG) offset=fp_lo;
+  assert(offset<32768);
+  assert(offset%8 == 0); /* 8 bytes aligned */
+  assem_debug("sxtw %s,%s",regname64[HOST_TEMPREG],regname[hr]);
+  output_w32(0x93407c00|hr<<5|HOST_TEMPREG);
+  assem_debug("str %s,fp+%d",regname64[HOST_TEMPREG],offset);
+  output_w32(0xf9000000|((offset>>3)<<10)|(FP<<5)|HOST_TEMPREG);
+}
+
 static void emit_test(int rs, int rt)
 {
   assem_debug("tst %s,%s",regname[rs],regname[rt]);
