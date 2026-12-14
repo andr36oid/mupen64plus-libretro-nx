@@ -17,6 +17,9 @@
 #include <Graphics/ColorBufferReader.h>
 #include <DisplayWindow.h>
 #include "BlueNoiseTexture.h"
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 using namespace graphics;
 
@@ -178,6 +181,96 @@ u16 ColorBufferToRDRAM::_RGBAtoRGBA16(u32 _c, u32 x, u32 y) {
 	return ((c.r >> 3) << 11) | ((c.g >> 3) << 6) | ((c.b >> 3) << 1) | (c.a == 0 ? 0 : 1);
 }
 
+// A35 fork: true when _RGBAtoRGBA16 leaves r, g and b alone (no RDRAM image dithering).
+static bool rgba16NoDither()
+{
+	if (config.generalEmulation.enableDitheringPattern != 0 && config.frameBufferEmulation.nativeResFactor == 1)
+		return true;
+	const u32 mode = config.generalEmulation.rdramImageDitheringMode;
+	return mode != Config::BufferDitheringMode::bdmBayer &&
+		mode != Config::BufferDitheringMode::bdmMagicSquare &&
+		mode != Config::BufferDitheringMode::bdmBlueNoise;
+}
+
+// A35 fork: n pixels of RGBA8 to RGBA5551 without dithering, written as the N64
+// sees halfwords (index ^ 1). dst points at an even halfword index. Same result
+// as _RGBAtoRGBA16 per pixel; Paper Mario games use it at full frame size on
+// every RDP full sync, so it runs 16 pixels a step with NEON on arm64.
+static void rgba16RowNoDither(const u32 * src, u16 * dst, u32 n, bool pmHack)
+{
+	u32 x = 0;
+#if defined(__aarch64__)
+	const uint8x16_t four = vdupq_n_u8(pmHack ? 4 : 0);
+	const uint8x16_t bmax = vdupq_n_u8(0xFB);
+	const uint16x8_t top5 = vdupq_n_u16(0xF800);
+	for (; x + 16 <= n; x += 16) {
+		const uint8x16x4_t p = vld4q_u8(reinterpret_cast<const u8*>(src + x));
+		// Paper Mario subscreen fix: b += 4 when 0 < b <= 0xFB
+		const uint8x16_t bAdd = vandq_u8(vandq_u8(vtstq_u8(p.val[2], p.val[2]), vcleq_u8(p.val[2], bmax)), four);
+		const uint8x16_t b = vaddq_u8(p.val[2], bAdd);
+		const uint8x16_t a = vtstq_u8(p.val[3], p.val[3]);
+		uint16x8_t lo = vandq_u16(vshll_n_u8(vget_low_u8(p.val[0]), 8), top5);
+		lo = vsriq_n_u16(lo, vshll_n_u8(vget_low_u8(p.val[1]), 8), 5);
+		lo = vsriq_n_u16(lo, vshll_n_u8(vget_low_u8(b), 8), 10);
+		lo = vsriq_n_u16(lo, vshll_n_u8(vget_low_u8(a), 8), 15);
+		uint16x8_t hi = vandq_u16(vshll_n_u8(vget_high_u8(p.val[0]), 8), top5);
+		hi = vsriq_n_u16(hi, vshll_n_u8(vget_high_u8(p.val[1]), 8), 5);
+		hi = vsriq_n_u16(hi, vshll_n_u8(vget_high_u8(b), 8), 10);
+		hi = vsriq_n_u16(hi, vshll_n_u8(vget_high_u8(a), 8), 15);
+		vst1q_u16(dst + x, vrev32q_u16(lo));
+		vst1q_u16(dst + x + 8, vrev32q_u16(hi));
+	}
+#endif
+	for (; x < n; ++x) {
+		const u32 c = src[x];
+		const u32 r = c & 0xFF, g = (c >> 8) & 0xFF, a = c >> 24;
+		u32 b = (c >> 16) & 0xFF;
+		if (pmHack && b > 0x00 && b <= 0xFB)
+			b += 0x04;
+		dst[x ^ 1] = (u16)(((r >> 3) << 11) | ((g >> 3) << 6) | ((b >> 3) << 1) | (a == 0 ? 0 : 1));
+	}
+}
+
+// A35 fork: writeToRdram<u32, u16> with _RGBAtoRGBA16, dummyTester and xor 1, for the
+// no-dithering case. Rows whose destination starts on an odd halfword use the
+// generic converter.
+static void writeToRdram16NoDither(const u32 * _src, u16 * _dst, u32 _width, u32 _height, u32 _numPixels,
+	u32 _startAddress, u32 _bufferAddress, u32 _bufferSize, u16(*converter)(u32, u32, u32))
+{
+	const bool pmHack = (config.generalEmulation.hacks & hack_paper_mario_subscreen) != 0;
+	u32 chunkStart = ((_startAddress - _bufferAddress) >> (_bufferSize - 1)) % _width;
+	if (chunkStart % 2 != 0) {
+		--chunkStart;
+		--_dst;
+		++_numPixels;
+	}
+
+	u32 numStored = 0;
+	u32 y = 0;
+	if (chunkStart > 0) {
+		for (u32 x = chunkStart; x < _width; ++x) {
+			_dst[numStored ^ 1] = converter(_src[x], x, y);
+			++numStored;
+		}
+		++y;
+		_dst += numStored;
+	}
+
+	u32 dsty = 0;
+	for (; y < _height && numStored < _numPixels; ++y, ++dsty) {
+		u32 n = std::min(_width, _numPixels - numStored);
+		const u32 base = dsty * _width;
+		const u32 * s = _src + y * _width;
+		if ((base & 1) == 0) {
+			rgba16RowNoDither(s, _dst + base, n, pmHack);
+		} else {
+			for (u32 x = 0; x < n; ++x)
+				_dst[(x + base) ^ 1] = converter(s[x], x, y);
+		}
+		numStored += n;
+	}
+}
+
 u32 ColorBufferToRDRAM::_RGBAtoRGBA32(u32 _c, u32 x, u32 y) {
 	RGBA c;
 	c.raw = _c;
@@ -201,7 +294,14 @@ void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
 	const u32 y1 = (_endAddress - m_pCurFrameBuffer->m_startAddress) / stride;
 	const u32 height = std::min(max_height, 1u + y1 - y0);
 
+#ifdef N64A35_STATS
+	extern volatile long long n64_rdcopy_read_ns, n64_rdcopy_conv_ns; extern volatile unsigned n64_rdcopy_count;
+	struct timespec n64t0, n64t1, n64t2; clock_gettime(CLOCK_MONOTONIC, &n64t0);
+#endif
 	const u8* pPixels = m_pCurFrameBuffer->readPixels(x0, y0, width, height, m_pCurFrameBuffer->m_size, _sync);
+#ifdef N64A35_STATS
+	clock_gettime(CLOCK_MONOTONIC, &n64t1);
+#endif
 	frameBufferList().setCurrentDrawBuffer();
 	if (pPixels == nullptr)
 		return;
@@ -217,7 +317,12 @@ void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
 		if (gDP.m_subscreen) {
 			copyWhiteToRDRAM(m_pCurFrameBuffer);
 			gDP.m_subscreen = false;
-		} else
+		}
+#ifndef N64A35_NO_RGBA16_FAST
+		else if (rgba16NoDither())
+			writeToRdram16NoDither(ptr_src, ptr_dst, width, height, numPixels, _startAddress, m_pCurFrameBuffer->m_startAddress, m_pCurFrameBuffer->m_size, &ColorBufferToRDRAM::_RGBAtoRGBA16);
+#endif
+		else
 			writeToRdram<u32, u16>(ptr_src, ptr_dst, &ColorBufferToRDRAM::_RGBAtoRGBA16, dummyTester<u32>, 1, width, height, numPixels, _startAddress, m_pCurFrameBuffer->m_startAddress, m_pCurFrameBuffer->m_size);
 	} else if (m_pCurFrameBuffer->m_size == G_IM_SIZ_8b) {
 		u8 *ptr_src = (u8*)pPixels;
@@ -225,6 +330,12 @@ void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
 		writeToRdram<u8, u8>(ptr_src, ptr_dst, &ColorBufferToRDRAM::_RGBAtoR8, dummyTester<u8>, 3, width, height, numPixels, _startAddress, m_pCurFrameBuffer->m_startAddress, m_pCurFrameBuffer->m_size);
 	}
 
+#ifdef N64A35_STATS
+	clock_gettime(CLOCK_MONOTONIC, &n64t2);
+	n64_rdcopy_read_ns += (n64t1.tv_sec - n64t0.tv_sec) * 1000000000LL + (n64t1.tv_nsec - n64t0.tv_nsec);
+	n64_rdcopy_conv_ns += (n64t2.tv_sec - n64t1.tv_sec) * 1000000000LL + (n64t2.tv_nsec - n64t1.tv_nsec);
+	n64_rdcopy_count++;
+#endif
 	m_pCurFrameBuffer->m_copiedToRdram = true;
 	m_pCurFrameBuffer->copyRdram();
 

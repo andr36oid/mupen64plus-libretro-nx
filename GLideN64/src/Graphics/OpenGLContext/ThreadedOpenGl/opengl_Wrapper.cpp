@@ -23,12 +23,17 @@ namespace opengl {
 	int n64cnt_register(const char* n){ n64c_names[n64c_n]=n; return n64c_n++; }
 	void n64cnt_hit(int i){ n64c_count[i]++; }
 	volatile long long n64_glthread_ns;
+}
+volatile long long n64_rdcopy_read_ns, n64_rdcopy_conv_ns; volatile unsigned n64_rdcopy_count;
+namespace opengl {
 	extern "C" unsigned n64_tex_count;
 	static long long n64_now(clockid_t c){ struct timespec t; clock_gettime(c,&t); return t.tv_sec*1000000000LL+t.tv_nsec; }
 	void n64cnt_frame(){ static int f; static long long e0,g0,w0; if(++f<100) return; f=0; char buf[1024]; int o=0;
 		long long e=n64_now(CLOCK_THREAD_CPUTIME_ID), g=n64_glthread_ns, w=n64_now(CLOCK_MONOTONIC);
 		if(w0) __android_log_print(ANDROID_LOG_WARN,"n64gl","cost per frame: emu %.2f ms gl %.2f ms wall %.2f ms textures %u", (e-e0)/1e8,(g-g0)/1e8,(w-w0)/1e8, n64_tex_count);
 		e0=e; g0=g; w0=w;
+		__android_log_print(ANDROID_LOG_WARN,"n64gl","rdram copy per frame: %.2f copies read %.2f ms convert %.2f ms", n64_rdcopy_count/100.0, n64_rdcopy_read_ns/1e8, n64_rdcopy_conv_ns/1e8);
+		n64_rdcopy_count=0; n64_rdcopy_read_ns=0; n64_rdcopy_conv_ns=0;
 		for(int i=0;i<n64c_n;i++){ if(n64c_count[i]>=100){ const char* n=strstr(n64c_names[i],"opengl::"); n=n?n+8:n64c_names[i]; const char* e=strstr(n,"::get"); int l=e?(int)(e-n):20; o+=snprintf(buf+o,sizeof(buf)-o,"%.*s=%u ",l,n,n64c_count[i]/100); if(o>900) break;} n64c_count[i]=0; }
 		__android_log_print(ANDROID_LOG_WARN,"n64gl","per frame: %s",buf); }
 #endif
