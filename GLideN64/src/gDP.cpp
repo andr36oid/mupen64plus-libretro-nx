@@ -987,7 +987,12 @@ void gDPFullSync()
 		pCurrentBuffer != nullptr &&
 		!pCurrentBuffer->isAuxiliary()
 	)
-		FrameBuffer_CopyToRDRAM(gDP.colorImage.address, config.frameBufferEmulation.copyToRDRAM == Config::ctSync);
+	{
+		if (config.frameBufferEmulation.copyToRDRAM == Config::ctSync)
+			FrameBuffer_CopyToRDRAMDeferred(gDP.colorImage.address);
+		else
+			FrameBuffer_CopyToRDRAM(gDP.colorImage.address, false);
+	}
 
 	if (RSP.LLE) {
 		if (config.frameBufferEmulation.copyDepthToRDRAM != Config::cdDisable && !FBInfo::fbInfo.isSupported())

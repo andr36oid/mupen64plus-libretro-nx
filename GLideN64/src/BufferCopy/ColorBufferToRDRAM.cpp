@@ -17,6 +17,7 @@
 #include <Graphics/ColorBufferReader.h>
 #include <DisplayWindow.h>
 #include "BlueNoiseTexture.h"
+#include <Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.h>
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
@@ -277,7 +278,7 @@ u32 ColorBufferToRDRAM::_RGBAtoRGBA32(u32 _c, u32 x, u32 y) {
 	return (c.r << 24) | (c.g << 16) | (c.b << 8) | c.a;
 }
 
-void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
+void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync, bool _restoreDrawBuffer)
 {
 	const u32 stride = m_pCurFrameBuffer->m_width << m_pCurFrameBuffer->m_size >> 1;
 	const u32 max_height = std::min((u32)VI_GetMaxBufferHeight(m_pCurFrameBuffer->m_width), cutHeight(_startAddress, m_pCurFrameBuffer->m_height, stride));
@@ -302,7 +303,8 @@ void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
 #ifdef N64A35_STATS
 	clock_gettime(CLOCK_MONOTONIC, &n64t1);
 #endif
-	frameBufferList().setCurrentDrawBuffer();
+	if (_restoreDrawBuffer)
+		frameBufferList().setCurrentDrawBuffer();
 	if (pPixels == nullptr)
 		return;
 
@@ -346,6 +348,7 @@ void ColorBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress, bool _sync)
 
 void ColorBufferToRDRAM::copyToRDRAM(u32 _address, bool _sync)
 {
+	flushPending();
 	if (!isMemoryWritable(RDRAM + _address, gDP.colorImage.width << gDP.colorImage.size >> 1))
 		return;
 	if (!_prepareCopy(_address))
@@ -359,6 +362,7 @@ void ColorBufferToRDRAM::copyToRDRAM(u32 _address, bool _sync)
 
 void ColorBufferToRDRAM::copyChunkToRDRAM(u32 _startAddress)
 {
+	flushPending();
 	const u32 endAddress = (_startAddress & ~0xfff) + 0x1000;
 
 	if (!isMemoryWritable(RDRAM + _startAddress, endAddress - _startAddress))
@@ -368,6 +372,78 @@ void ColorBufferToRDRAM::copyChunkToRDRAM(u32 _startAddress)
 	_copy(_startAddress, endAddress, true);
 }
 
+
+void ColorBufferToRDRAM::copyToRDRAMDeferred(u32 _address)
+{
+	flushPending();
+#ifndef N64A35_NO_DEFERRED_COPY
+	// Only the EGLImage reader can read the colour buffer later without glReadPixels.
+	// Only for Paper Mario (and Mario Story), where the pictures were checked; other
+	// games that force the sync copy, such as Pokemon Snap, read the buffer with the CPU.
+	if (Context::EglImage && (config.generalEmulation.hacks & hack_paper_mario_subscreen) != 0) {
+		if (!isMemoryWritable(RDRAM + _address, gDP.colorImage.width << gDP.colorImage.size >> 1))
+			return;
+		if (!_prepareCopy(_address))
+			return;
+		if (config.frameBufferEmulation.copyToRDRAM == Config::CopyToRDRAM::ctDisable && config.frameBufferEmulation.fbInfoDisabled != 0)
+			return;
+		const u32 numBytes = (m_pCurFrameBuffer->m_width*m_pCurFrameBuffer->m_height) << m_pCurFrameBuffer->m_size >> 1;
+		const u32 startAddress = m_pCurFrameBuffer->m_startAddress;
+		if (opengl::FunctionWrapper::readbackFenceIssue()) {
+			frameBufferList().setCurrentDrawBuffer();
+			m_pending.pBuffer = m_pCurFrameBuffer;
+			m_pending.startAddress = startAddress;
+			m_pending.endAddress = startAddress + numBytes;
+			m_pending.active = true;
+#ifdef N64A35_STATS
+			{ extern volatile long long n64_rdcopy_issue_ns; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); n64_rdcopy_issue_ns = t.tv_sec * 1000000000LL + t.tv_nsec; }
+#endif
+		} else {
+			_copy(startAddress, startAddress + numBytes, true);
+		}
+		return;
+	}
+#endif
+	copyToRDRAM(_address, true);
+}
+
+void ColorBufferToRDRAM::flushPending()
+{
+	if (!m_pending.active)
+		return;
+	m_pending.active = false;
+#ifdef N64A35_STATS
+	{ extern volatile unsigned n64_flush_site[4]; extern volatile int n64_flush_cur; n64_flush_site[n64_flush_cur & 3]++; }
+	extern volatile long long n64_rdcopy_read_ns, n64_rdcopy_issue_ns, n64_rdcopy_gap_ns, n64_rdcopy_fence_ns;
+	struct timespec n64w0, n64w1; clock_gettime(CLOCK_MONOTONIC, &n64w0);
+	n64_rdcopy_gap_ns += n64w0.tv_sec * 1000000000LL + n64w0.tv_nsec - n64_rdcopy_issue_ns;
+#endif
+	const bool ready = opengl::FunctionWrapper::readbackFenceWait();
+#ifdef N64A35_STATS
+	clock_gettime(CLOCK_MONOTONIC, &n64w1);
+	n64_rdcopy_fence_ns += (n64w1.tv_sec - n64w0.tv_sec) * 1000000000LL + (n64w1.tv_nsec - n64w0.tv_nsec);
+#endif
+	if (!ready)
+		return;
+	m_pCurFrameBuffer = m_pending.pBuffer;
+	// The colour buffer texture is backed by an AHardwareBuffer; with the fence
+	// passed, the unsynced read locks it and reads what the blit wrote.
+	_copy(m_pending.startAddress, m_pending.endAddress, false, false);
+}
+
+void ColorBufferToRDRAM::dropPending()
+{
+	if (!m_pending.active)
+		return;
+	m_pending.active = false;
+	opengl::FunctionWrapper::readbackFenceCancel();
+}
+
+void ColorBufferToRDRAM::flushPendingFor(const FrameBuffer * _pBuffer)
+{
+	if (m_pending.active && m_pending.pBuffer == _pBuffer)
+		flushPending();
+}
 
 ColorBufferToRDRAM & ColorBufferToRDRAM::get()
 {

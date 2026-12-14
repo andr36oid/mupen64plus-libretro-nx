@@ -10,6 +10,7 @@
 #include "Config.h"
 #include "DebugDump.h"
 #include "DisplayWindow.h"
+#include "FrameBuffer.h"
 
 void RDP_Unknown( u32 w0, u32 w1 )
 {
@@ -570,6 +571,13 @@ inline u32 READ_RDP_DATA(u32 address)
 
 void RDP_ProcessRDPList()
 {
+#ifdef N64A35_STATS
+	{ extern volatile int n64_flush_cur; n64_flush_cur = 1; }
+#endif
+	FrameBuffer_FlushPendingCopy();
+#ifdef N64A35_STATS
+	{ extern volatile int n64_flush_cur; n64_flush_cur = 3; }
+#endif
 	if (ConfigOpen || dwnd().isResizeWindow()) {
 		dp_current = dp_end;
 		gDPFullSync();

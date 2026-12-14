@@ -618,6 +618,7 @@ void FrameBuffer::_initColorFBTexture(int _width)
 
 void FrameBuffer::_destroyColorFBTexure()
 {
+	ColorBufferToRDRAM::get().flushPendingFor(this);
 	m_bufferReader.reset();
 
 	if (m_pColorBufferTexture != nullptr) {
@@ -1754,6 +1755,24 @@ void FrameBuffer_ActivateBufferTextureBG(u32 t, u32 _frameBufferAddress)
 void FrameBuffer_CopyToRDRAM(u32 _address, bool _sync)
 {
 	ColorBufferToRDRAM::get().copyToRDRAM(_address, _sync);
+}
+
+void FrameBuffer_CopyToRDRAMDeferred(u32 _address)
+{
+	ColorBufferToRDRAM::get().copyToRDRAMDeferred(_address);
+}
+
+#ifdef N64A35_STATS
+volatile unsigned n64_flush_site[4]; volatile int n64_flush_cur;
+#endif
+void FrameBuffer_FlushPendingCopy()
+{
+	ColorBufferToRDRAM::get().flushPending();
+}
+
+void FrameBuffer_DropPendingCopy()
+{
+	ColorBufferToRDRAM::get().dropPending();
 }
 
 void FrameBuffer_CopyChunkToRDRAM(u32 _address)

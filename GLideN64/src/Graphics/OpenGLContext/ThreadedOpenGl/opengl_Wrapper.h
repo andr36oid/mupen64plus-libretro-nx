@@ -59,6 +59,14 @@ namespace opengl {
 	public:
 		static void setThreadedMode(u32 _threaded);
 
+		// A35 fork: deferred colour buffer readback. readbackFenceIssue queues a
+		// fence behind the GL commands sent so far (threaded mode on Android only,
+		// false otherwise). readbackFenceWait waits until the GPU has passed it;
+		// false if it timed out or GL is shutting down.
+		static bool readbackFenceIssue();
+		static bool readbackFenceWait();
+		static void readbackFenceCancel();
+
 		static void wrBlendFunc(GLenum sfactor, GLenum dfactor);
 		static void wrBlendFuncSeparate(GLenum sfactorcolor, GLenum dfactorcolor, GLenum sfactoralpha, GLenum dfactoralpha);
 		static void wrPixelStorei(GLenum pname, GLint param);

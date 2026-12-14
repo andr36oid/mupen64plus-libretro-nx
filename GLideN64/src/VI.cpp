@@ -244,6 +244,18 @@ static void checkHotkeys()
 
 void VI_UpdateScreen()
 {
+#ifdef N64A35_STATS
+	{ extern volatile int n64_flush_cur; n64_flush_cur = 2; }
+#endif
+	// A35 fork: a deferred colour buffer copy is finished at the next display list,
+	// not here; the GPU has the whole frame to finish it. VI's own RDRAM checks see
+	// the buffer as it was before the copy, the same as with the copy not yet done.
+#ifdef N64A35_DEFER_FLUSH_AT_VI
+	FrameBuffer_FlushPendingCopy();
+#endif
+#ifdef N64A35_STATS
+	{ extern volatile int n64_flush_cur; n64_flush_cur = 3; }
+#endif
 	if (VI.lastOrigin == -1) // Workaround for Mupen64Plus issue with initialization
 		gfxContext.isError();
 
@@ -285,6 +297,9 @@ void VI_UpdateScreen()
 		}
 
 		const bool bCFB = (gDP.changed&CHANGED_CPU_FB_WRITE) == CHANGED_CPU_FB_WRITE;
+#ifdef N64A35_STATS
+		{ extern volatile unsigned n64_vi_cfb; if (bCFB) n64_vi_cfb++; }
+#endif
 		bool bNeedSwap = false;
 		switch (config.frameBufferEmulation.bufferSwapMode) {
 		case Config::bsOnVerticalInterrupt:

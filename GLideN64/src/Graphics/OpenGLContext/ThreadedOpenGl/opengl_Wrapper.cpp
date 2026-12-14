@@ -3,6 +3,13 @@
 #include "Graphics/OpenGLContext/GLFunctions.h"
 #include <memory>
 #include <set>
+#include <mutex>
+#include <condition_variable>
+#include <chrono>
+#if defined(EGL) && defined(OS_ANDROID)
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#endif
 
 extern "C" {
 	extern void context_reset();
@@ -24,7 +31,8 @@ namespace opengl {
 	void n64cnt_hit(int i){ n64c_count[i]++; }
 	volatile long long n64_glthread_ns;
 }
-volatile long long n64_rdcopy_read_ns, n64_rdcopy_conv_ns; volatile unsigned n64_rdcopy_count;
+volatile long long n64_rdcopy_read_ns, n64_rdcopy_conv_ns, n64_rdcopy_issue_ns, n64_rdcopy_gap_ns, n64_rdcopy_fence_ns; volatile unsigned n64_rdcopy_count;
+extern volatile unsigned n64_flush_site[4]; volatile unsigned n64_vi_cfb;
 namespace opengl {
 	extern "C" unsigned n64_tex_count;
 	static long long n64_now(clockid_t c){ struct timespec t; clock_gettime(c,&t); return t.tv_sec*1000000000LL+t.tv_nsec; }
@@ -33,7 +41,8 @@ namespace opengl {
 		if(w0) __android_log_print(ANDROID_LOG_WARN,"n64gl","cost per frame: emu %.2f ms gl %.2f ms wall %.2f ms textures %u", (e-e0)/1e8,(g-g0)/1e8,(w-w0)/1e8, n64_tex_count);
 		e0=e; g0=g; w0=w;
 		__android_log_print(ANDROID_LOG_WARN,"n64gl","rdram copy per frame: %.2f copies read %.2f ms convert %.2f ms", n64_rdcopy_count/100.0, n64_rdcopy_read_ns/1e8, n64_rdcopy_conv_ns/1e8);
-		n64_rdcopy_count=0; n64_rdcopy_read_ns=0; n64_rdcopy_conv_ns=0;
+		__android_log_print(ANDROID_LOG_WARN,"n64gl","deferred: gap %.2f ms fence wait %.2f ms flush at dlist %u rdp %u vi %u other %u; VI saw CPU fb write %u", n64_rdcopy_gap_ns/1e8, n64_rdcopy_fence_ns/1e8, n64_flush_site[0], n64_flush_site[1], n64_flush_site[2], n64_flush_site[3], n64_vi_cfb); n64_vi_cfb=0;
+		n64_rdcopy_count=0; n64_rdcopy_read_ns=0; n64_rdcopy_conv_ns=0; n64_rdcopy_gap_ns=0; n64_rdcopy_fence_ns=0; n64_flush_site[0]=n64_flush_site[1]=n64_flush_site[2]=n64_flush_site[3]=0;
 		for(int i=0;i<n64c_n;i++){ if(n64c_count[i]>=100){ const char* n=strstr(n64c_names[i],"opengl::"); n=n?n+8:n64c_names[i]; const char* e=strstr(n,"::get"); int l=e?(int)(e-n):20; o+=snprintf(buf+o,sizeof(buf)-o,"%.*s=%u ",l,n,n64c_count[i]/100); if(o>900) break;} n64c_count[i]=0; }
 		__android_log_print(ANDROID_LOG_WARN,"n64gl","per frame: %s",buf); }
 #endif
@@ -194,6 +203,112 @@ namespace opengl {
 			m_lastProfilingOutput = std::chrono::high_resolution_clock::now();
 		}
 	}
+#endif
+
+#if defined(EGL) && defined(OS_ANDROID)
+	// A35 fork: one readback fence at a time (ColorBufferToRDRAM completes the
+	// previous copy before it queues the next one).
+	static struct {
+		std::mutex mutex;
+		std::condition_variable cv;
+		unsigned gen = 0;
+		bool done = false;
+		EGLDisplay dpy = EGL_NO_DISPLAY;
+		EGLSyncKHR sync = EGL_NO_SYNC_KHR;
+	} s_readback;
+
+	class ReadbackFenceCommand : public OpenGlCommand
+	{
+	public:
+		ReadbackFenceCommand() :
+			OpenGlCommand(false, false, "readbackFence")
+		{
+		}
+
+		static std::shared_ptr<OpenGlCommand> get(unsigned _gen)
+		{
+			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
+			auto ptr = getFromPool<ReadbackFenceCommand>(poolId);
+			ptr->m_gen = _gen;
+			return ptr;
+		}
+
+		void commandToExecute() override
+		{
+			EGLDisplay dpy = eglGetCurrentDisplay();
+			EGLSyncKHR sync = EGL_NO_SYNC_KHR;
+			if (dpy != EGL_NO_DISPLAY)
+				sync = eglCreateSyncKHR(dpy, EGL_SYNC_FENCE_KHR, nullptr);
+			if (sync == EGL_NO_SYNC_KHR)
+				ptrFinish();
+			else
+				ptrFlush();
+			std::lock_guard<std::mutex> lock(s_readback.mutex);
+			if (m_gen != s_readback.gen) {
+				if (sync != EGL_NO_SYNC_KHR)
+					eglDestroySyncKHR(dpy, sync);
+				return;
+			}
+			s_readback.dpy = dpy;
+			s_readback.sync = sync;
+			s_readback.done = true;
+			s_readback.cv.notify_one();
+		}
+
+	private:
+		unsigned m_gen = 0;
+	};
+
+	bool FunctionWrapper::readbackFenceIssue()
+	{
+		if (!m_threaded_wrapper || m_shutdown)
+			return false;
+		unsigned gen;
+		readbackFenceCancel();
+		{
+			std::lock_guard<std::mutex> lock(s_readback.mutex);
+			gen = s_readback.gen;
+		}
+		executeCommand(ReadbackFenceCommand::get(gen));
+		return true;
+	}
+
+	void FunctionWrapper::readbackFenceCancel()
+	{
+		std::lock_guard<std::mutex> lock(s_readback.mutex);
+		++s_readback.gen; // a fence still in the queue is thrown away when it runs
+		if (s_readback.sync != EGL_NO_SYNC_KHR)
+			eglDestroySyncKHR(s_readback.dpy, s_readback.sync);
+		s_readback.sync = EGL_NO_SYNC_KHR;
+		s_readback.done = false;
+	}
+
+	bool FunctionWrapper::readbackFenceWait()
+	{
+		EGLDisplay dpy;
+		EGLSyncKHR sync;
+		{
+			std::unique_lock<std::mutex> lock(s_readback.mutex);
+			if (!s_readback.cv.wait_for(lock, std::chrono::milliseconds(250), [] { return s_readback.done || m_shutdown; }) ||
+				!s_readback.done) {
+				++s_readback.gen; // a late fence is thrown away
+				return false;
+			}
+			s_readback.done = false;
+			dpy = s_readback.dpy;
+			sync = s_readback.sync;
+			s_readback.sync = EGL_NO_SYNC_KHR;
+		}
+		if (sync == EGL_NO_SYNC_KHR)
+			return true; // the GL thread ran glFinish
+		const EGLint res = eglClientWaitSyncKHR(dpy, sync, 0, 250000000ull);
+		eglDestroySyncKHR(dpy, sync);
+		return res == EGL_CONDITION_SATISFIED_KHR;
+	}
+#else
+	bool FunctionWrapper::readbackFenceIssue() { return false; }
+	void FunctionWrapper::readbackFenceCancel() {}
+	bool FunctionWrapper::readbackFenceWait() { return false; }
 #endif
 
 	void FunctionWrapper::setThreadedMode(u32 _threaded)

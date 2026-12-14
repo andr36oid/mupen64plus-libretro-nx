@@ -6,6 +6,7 @@
 
 #include "PluginAPI.h"
 #include "DisplayWindow.h"
+#include "FrameBuffer.h"
 
 extern "C" {
 
@@ -46,11 +47,15 @@ EXPORT void CALL gln64UpdateScreen (void)
 
 EXPORT void CALL gln64ViStatusChanged (void)
 {
+	// A35 fork: also sent after a save state load; a deferred copy of the old
+	// frame must not land on the loaded RDRAM.
+	FrameBuffer_DropPendingCopy();
 	api().ViStatusChanged();
 }
 
 EXPORT void CALL gln64ViWidthChanged (void)
 {
+	FrameBuffer_DropPendingCopy();
 	api().ViWidthChanged();
 }
 

@@ -241,6 +241,10 @@ void FrameBuffer_Init();
 void FrameBuffer_Destroy();
 void FrameBuffer_CopyToRDRAM( u32 _address , bool _sync );
 void FrameBuffer_CopyChunkToRDRAM(u32 _address);
+// A35 fork: deferred sync copy (see ColorBufferToRDRAM::copyToRDRAMDeferred)
+void FrameBuffer_CopyToRDRAMDeferred(u32 _address);
+void FrameBuffer_FlushPendingCopy();
+void FrameBuffer_DropPendingCopy();
 void FrameBuffer_CopyFromRDRAM(u32 address, bool bUseAlpha);
 void FrameBuffer_AddAddress(u32 address, u32 _size);
 bool FrameBuffer_CopyDepthBuffer(u32 address);

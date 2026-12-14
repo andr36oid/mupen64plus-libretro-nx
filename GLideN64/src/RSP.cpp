@@ -109,6 +109,13 @@ void RSP_CheckDLCounter()
 
 void RSP_ProcessDList()
 {
+#ifdef N64A35_STATS
+	{ extern volatile int n64_flush_cur; n64_flush_cur = 0; }
+#endif
+	FrameBuffer_FlushPendingCopy();
+#ifdef N64A35_STATS
+	{ extern volatile int n64_flush_cur; n64_flush_cur = 3; }
+#endif
 	RSP.LLE = false;
 
 	if (ConfigOpen || dwnd().isResizeWindow()) {
