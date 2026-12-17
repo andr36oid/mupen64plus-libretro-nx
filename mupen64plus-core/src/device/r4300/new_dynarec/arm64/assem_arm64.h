@@ -1,7 +1,10 @@
 #ifndef M64P_DEVICE_R4300_NEW_DYNAREC_ARM_ASSEM_ARM64_H
 #define M64P_DEVICE_R4300_NEW_DYNAREC_ARM_ASSEM_ARM64_H
 
-#define HOST_REGS 29
+/* x27 and x28 are invariant for the entire new_dyna_start invocation. */
+#define HOST_REGS 27
+#define HOST_MAP_BASE 27
+#define HOST_ROREG 28
 #define HOST_CCREG 20 /* callee-save */
 #define HOST_BTREG 19 /* callee-save */
 #define EXCLUDE_REG 29 /* FP */

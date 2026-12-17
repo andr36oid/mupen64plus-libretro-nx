@@ -4,44 +4,56 @@
 #include <vector>
 #include <atomic>
 
-
 namespace opengl {
 
 	class PoolObject {
 	public:
+		virtual ~PoolObject() = default;
 
-		PoolObject();
+		bool isInUse() const { return m_inUse.load(std::memory_order_acquire); }
+		void setInUse(bool inUse) { m_inUse.store(inUse, std::memory_order_release); }
 
-		bool isInUse();
-		void setInUse(bool _inUse);
-
-		int getPoolId();
-
-		void setPoolId(int _poolId);
-
-		int getObjectId();
-
-		void setObjectId(int _objectId);
 	private:
-
-		std::atomic<bool> m_inUse;
-		int m_poolId;
-		int m_objectId;
+		friend class OpenGlCommandPool;
+		std::atomic<bool> m_inUse{false};
+		PoolObject *m_next = nullptr; // producer only
 	};
 
 	class OpenGlCommandPool
 	{
 	public:
-		static OpenGlCommandPool& get();
+		static OpenGlCommandPool& get() { return s_pool; }
 
 		int getNextAvailablePool();
 
-		std::shared_ptr<PoolObject> getAvailableObject(int _poolId);
-
-		void addObjectToPool(int _poolId, std::shared_ptr<PoolObject> _object);
+		template<class Command>
+		Command *acquire(int poolId)
+		{
+			// One ring per command type. Only the producer moves the cursor or
+			// inserts nodes. The consumer publishes completion via setInUse(false).
+			Ring &ring = m_rings[poolId];
+			PoolObject *object = ring.first;
+			if (object && !object->isInUse()) {
+				ring.first = object->m_next;
+				ring.last = object;
+			} else {
+				// Oldest still busy: grow instead of scanning or blocking.
+				object = addObject(ring, std::unique_ptr<PoolObject>(new Command));
+			}
+			object->setInUse(true);
+			return static_cast<Command *>(object);
+		}
 
 	private:
-		std::vector<std::vector<std::shared_ptr<PoolObject>>> m_objectPool;
-		std::vector<unsigned int> m_objectPoolIndex;
+		struct Ring {
+			PoolObject *first = nullptr;
+			PoolObject *last = nullptr;
+		};
+
+		PoolObject *addObject(Ring &ring, std::unique_ptr<PoolObject> object);
+
+		static OpenGlCommandPool s_pool;
+		std::vector<Ring> m_rings;
+		std::vector<std::unique_ptr<PoolObject>> m_objects;
 	};
 }

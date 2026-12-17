@@ -533,7 +533,165 @@ void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
 void retro_set_audio_sample(retro_audio_sample_t cb)   { }
 void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
 void retro_set_input_poll(retro_input_poll_t cb) { poll_cb = cb; }
+#ifdef N64A35_BENCH
+// andr36oid measurement build only: plays a gameplay state with a fixed input script and logs frames per wall
+// time, so builds can be compared over the same content on a console. Everything comes from N64A35_BENCH_DIR
+// (state, input = "frame:button[:frames],...", RetroPad ids 0-15, 100-103 left stick left/right/up/down);
+// frames count from the state load, as in the host test runner. Without the directory the core runs normally.
+#include <time.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#define BENCH_LOG(...) __android_log_print(ANDROID_LOG_INFO, "N64Bench", __VA_ARGS__)
+#define N64A35_BENCH_DIR "/storage/emulated/0/Android/data/com.retroarch/files/n64bench"
+#else
+#define BENCH_LOG(...) (fprintf(stderr, "N64Bench: " __VA_ARGS__), fputc('\n', stderr))
+#define N64A35_BENCH_DIR "n64bench"
+#endif
+static retro_input_state_t bench_real_input;
+static struct { int frame, button, dur; } bench_script[4096];
+static int bench_nscript, bench_active = -1, bench_tries, bench_frame = -1;
+// emulated VIs since the state load (counted on the emulation side); the input script runs on this clock, so
+// it does not depend on how the frontend thread and the emulation thread interleave
+static int bench_vi = -1;
+static void *bench_state;
+static size_t bench_state_size;
+static struct timespec bench_t0;
+static long long bench_ms(void)
+{
+   struct timespec t;
+   clock_gettime(CLOCK_MONOTONIC, &t);
+   return (t.tv_sec - bench_t0.tv_sec) * 1000LL + (t.tv_nsec - bench_t0.tv_nsec) / 1000000;
+}
+static void bench_init(void)
+{
+   FILE *f = fopen(N64A35_BENCH_DIR "/gameplay.state", "rb");
+   bench_active = 0;
+   if (!f)
+      return;
+   fseek(f, 0, SEEK_END);
+   bench_state_size = ftell(f);
+   fseek(f, 0, SEEK_SET);
+   bench_state = malloc(bench_state_size);
+   if (!bench_state || fread(bench_state, 1, bench_state_size, f) != bench_state_size)
+   {
+      fclose(f);
+      return;
+   }
+   fclose(f);
+   f = fopen(N64A35_BENCH_DIR "/input.txt", "r");
+   if (f)
+   {
+      int fr, b, d, n;
+      char c;
+      while (bench_nscript < 4096 && fscanf(f, "%d:%d%n", &fr, &b, &n) == 2)
+      {
+         d = 8;
+         c = fgetc(f);
+         if (c == ':')
+         {
+            if (fscanf(f, "%d", &d) != 1)
+               break;
+            c = fgetc(f);
+         }
+         bench_script[bench_nscript].frame = fr;
+         bench_script[bench_nscript].button = b;
+         bench_script[bench_nscript].dur = d;
+         bench_nscript++;
+         if (c != ',')
+            break;
+      }
+      fclose(f);
+   }
+   bench_active = 1;
+   BENCH_LOG("state %zu bytes, %d input steps", bench_state_size, bench_nscript);
+}
+static int16_t bench_input(unsigned port, unsigned device, unsigned index, unsigned id)
+{
+   int16_t x = 0, y = 0;
+   unsigned pressed = 0;
+   int i;
+   if (port != 0 || bench_vi < 0)
+      return 0;
+   for (i = 0; i < bench_nscript; i++)
+      if (bench_vi >= bench_script[i].frame && bench_vi < bench_script[i].frame + bench_script[i].dur)
+         switch (bench_script[i].button)
+         {
+         case 100: x = -0x7fff; break;
+         case 101: x = 0x7fff; break;
+         case 102: y = -0x7fff; break;
+         case 103: y = 0x7fff; break;
+         default: pressed |= 1u << bench_script[i].button;
+         }
+   if (device == RETRO_DEVICE_ANALOG)
+      return index == RETRO_DEVICE_INDEX_ANALOG_LEFT ? (id == RETRO_DEVICE_ID_ANALOG_X ? x : y) : 0;
+   if (device != RETRO_DEVICE_JOYPAD)
+      return 0;
+   if (id == RETRO_DEVICE_ID_JOYPAD_MASK)
+      return (int16_t)pressed;
+   return (pressed >> id) & 1;
+}
+static void bench_before_run(void)
+{
+   if (bench_active < 0)
+      bench_init();
+   if (bench_active != 1)
+      return;
+   if (bench_frame < 0 && bench_tries++ > 0 && bench_tries < 60)
+   {
+      // the emulator starts inside the first retro_run: load from the second on
+      if (retro_unserialize(bench_state, bench_state_size))
+      {
+         bench_frame = 0;
+         clock_gettime(CLOCK_MONOTONIC, &bench_t0);
+         BENCH_LOG("state loaded after %d frames", bench_tries - 1);
+      }
+   }
+}
+// emulated RDRAM every 500 VIs after the state load, on the emulation side (interrupt.c after the load, main.c
+// new_vi): two builds given the same state and input must log the same hashes
+extern void n64a35_gl_reset(void);
+extern uint64_t n64a35_gl_hash(uint64_t *count);
+void n64a35_bench_loaded(void)
+{
+   if (bench_active == 1)
+   {
+      bench_vi = 0;
+      n64a35_gl_reset();
+   }
+}
+void n64a35_bench_vi(void)
+{
+   if (bench_vi < 0 || ++bench_vi % 500)
+      return;
+   const uint8_t *r = (const uint8_t *)g_dev.rdram.dram;
+   uint64_t h = 0xcbf29ce484222325ull;
+   size_t i;
+   for (i = 0; i < g_dev.rdram.dram_size; i++)
+      h = (h ^ r[i]) * 0x100000001b3ull;
+   BENCH_LOG("ram vi=%d hash=%016llx", bench_vi, (unsigned long long)h);
+   uint64_t count;
+   h = n64a35_gl_hash(&count);
+   BENCH_LOG("gl vi=%d hash=%016llx calls=%llu", bench_vi, (unsigned long long)h, (unsigned long long)count);
+}
+static void bench_after_run(void)
+{
+   if (bench_active != 1 || bench_frame < 0)
+      return;
+   bench_frame++;
+   if (bench_frame % 50 == 0)
+      BENCH_LOG("frames=%d ms=%lld", bench_frame, bench_ms());
+
+}
+static int16_t bench_or_real_input(unsigned port, unsigned device, unsigned index, unsigned id)
+{
+   if (bench_active == 1)
+      return bench_input(port, device, index, id);
+   return bench_real_input(port, device, index, id);
+}
+void retro_set_input_state(retro_input_state_t cb) { bench_real_input = cb; input_cb = bench_or_real_input; }
+#else
 void retro_set_input_state(retro_input_state_t cb) { input_cb = cb; }
+#endif
 
 bool retro_load_game_special(unsigned game_type, const struct retro_game_info *info, size_t num_info)
 {
@@ -2042,6 +2200,9 @@ void retro_unload_game(void)
 
 void retro_run (void)
 {
+#ifdef N64A35_BENCH
+    bench_before_run();
+#endif
     libretro_swap_buffer = false;
     static bool updated = false;
 
@@ -2096,6 +2257,9 @@ void retro_run (void)
         // screen_pitch will be 0 for GLN
         video_cb(NULL, retro_screen_width, retro_screen_height, screen_pitch);
     }
+#ifdef N64A35_BENCH
+    bench_after_run();
+#endif
 }
 
 void retro_reset (void)

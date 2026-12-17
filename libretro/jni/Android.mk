@@ -81,8 +81,18 @@ include $(CLEAR_VARS)
 
 # andr36oid: A35=1 tunes for the RK3326 (Cortex-A35, ARMv8.0, no LSE); PGO=<file> adds -fprofile-use
 A35_FLAGS :=
+A35_LDFLAGS :=
 ifeq ($(A35),1)
   A35_FLAGS += -mcpu=cortex-a35 -mno-outline-atomics -fomit-frame-pointer -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+  # ThinLTO (A35_LTO=0 turns it off for comparisons): 1 to 2 % less CPU per frame on the Ultra, same emulated RAM
+  ifneq ($(A35_LTO),0)
+    A35_FLAGS += -flto=thin
+    A35_LDFLAGS += -flto=thin
+  endif
+endif
+# BENCH=1: measurement build (libretro.c N64A35_BENCH: state, input script and frame log from RetroArch's files/n64bench)
+ifeq ($(BENCH),1)
+  A35_FLAGS += -DN64A35_BENCH
 endif
 ifneq ($(PGO),)
   A35_FLAGS += -fprofile-use=$(abspath $(LIBRETRO_DIR)/$(PGO)) -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled
@@ -94,7 +104,7 @@ LOCAL_SRC_FILES        := $(SOURCES_CXX) $(SOURCES_C) $(SOURCES_ASM) $(SOURCES_N
 LOCAL_ASMFLAGS         := $(COREASMFLAGS)
 LOCAL_CPPFLAGS         := -std=gnu++11 $(CXXFLAGS) $(COREFLAGS) $(A35_FLAGS)
 LOCAL_CFLAGS           := $(CFLAGS) $(COREFLAGS) $(A35_FLAGS)
-LOCAL_LDFLAGS          := -Wl,-version-script=$(LIBRETRO_DIR)/link.T
+LOCAL_LDFLAGS          := -Wl,-version-script=$(LIBRETRO_DIR)/link.T $(A35_LDFLAGS)
 LOCAL_LDLIBS           := -llog -lEGL $(GLLIB) $(CORELDLIBS)
 LOCAL_STATIC_LIBRARIES := 
 LOCAL_CPP_FEATURES     := exceptions

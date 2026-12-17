@@ -4,6 +4,12 @@
 #include "opengl_Attributes.h"
 #include "opengl_BufferedDrawer.h"
 
+#ifdef N64A35_BENCH
+namespace opengl { namespace bench {
+	void mappedWrite(GLuint name, GLintptr offset, const void *data, size_t size);
+} }
+#endif
+
 using namespace graphics;
 using namespace opengl;
 
@@ -88,6 +94,30 @@ void BufferedDrawer::_updateBuffer(Buffer & _buffer, u32 _count, u32 _dataSize, 
 	}
 
 	if (m_glInfo.bufferStorage) {
+#ifdef N64A35_BENCH
+		// clipInHomogeneousSpace only initializes s,t for textured draws
+		// and RGB for combiners using shade. The nontextured shader has
+		// no aTexCoord, and shade RGB is unused without G_GCI_SHADE.
+		// Preserve alpha (blender/fog) and never change the actual upload.
+		const void *payload = _data;
+		const auto *cmb = &_buffer == &m_trisBuffers.vbo ? currentCombiner() : nullptr;
+		if (cmb) {
+			const bool tex = cmb->usesTexture(), shade = cmb->usesShade();
+			if (!tex || !shade) {
+				static std::vector<Vertex> active;
+				active.resize(_count);
+				memcpy(active.data(), _data, _dataSize);
+				for (auto &v : active) {
+					if (!tex)
+						v.s = v.t = 0;
+					if (!shade)
+						v.r = v.g = v.b = 0;
+				}
+				payload = active.data();
+			}
+		}
+		bench::mappedWrite(_buffer.handle, _buffer.offset, payload, _dataSize);
+#endif
 		memcpy(&_buffer.data[_buffer.offset], _data, _dataSize);
 	} else {
 		m_bindBuffer->bind(Parameter(_buffer.type), ObjectHandle(_buffer.handle));

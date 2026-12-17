@@ -20,6 +20,9 @@
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 
 #include <assert.h>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include <stddef.h>
 #include <stdint.h>
 
@@ -118,6 +121,33 @@ void adpcm_compute_residuals(int16_t* dst, const int16_t* src,
     size_t i;
 
     assert(count <= 8);
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    if (count == 8) {
+        /* andr36oid: the same sums as below, 8 outputs at once. Input sample k adds src[k]*book2[i-1-k] to
+         * output i > k, i.e. book2 moved up by k+1 lanes. 32-bit wrapping sums like the C, then >> 11 and the
+         * saturating narrow (= clamp_s16). Checked against the C version (tooling/tests/n64/unit). */
+        const int16x8_t z = vdupq_n_s16(0);
+        const int16x8_t b1 = vld1q_s16(book1);
+        const int16x8_t b2 = vld1q_s16(book2);
+        const int16x8_t x = vld1q_s16(src);
+        int32x4_t lo = vshll_n_s16(vget_low_s16(x), 11);
+        int32x4_t hi = vshll_high_n_s16(x, 11);
+        int16x8_t sh;
+        lo = vmlal_n_s16(lo, vget_low_s16(b1), l1);
+        hi = vmlal_high_n_s16(hi, b1, l1);
+        lo = vmlal_n_s16(lo, vget_low_s16(b2), l2);
+        hi = vmlal_high_n_s16(hi, b2, l2);
+#define ADPCM_TERM(k) \
+        sh = vextq_s16(z, b2, 7 - (k)); \
+        lo = vmlal_n_s16(lo, vget_low_s16(sh), src[k]); \
+        hi = vmlal_high_n_s16(hi, sh, src[k]);
+        ADPCM_TERM(0) ADPCM_TERM(1) ADPCM_TERM(2) ADPCM_TERM(3) ADPCM_TERM(4) ADPCM_TERM(5) ADPCM_TERM(6)
+#undef ADPCM_TERM
+        vst1q_s16(dst, vcombine_s16(vqshrn_n_s32(lo, 11), vqshrn_n_s32(hi, 11)));
+        return;
+    }
+#endif
 
     for(i = 0; i < count; ++i) {
         int32_t accu = (int32_t)src[i] << 11;

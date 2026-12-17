@@ -30,7 +30,12 @@ static
 void _ProcessDList()
 {
 	while (!RSP.halt) {
-		if ((RSP.PC[RSP.PCi] + 8) > RDRAMSize) {
+		// Handlers can change the stack, command table and RDRAM. Keep
+		// the fetch locals valid for this command only.
+		const u32 pci = RSP.PCi;
+		const u32 pc = RSP.PC[pci];
+		const u32 nextPC = pc + 8;
+		if (nextPC > RDRAMSize) {
 #ifdef DEBUG_DUMP
 			if ((config.debug.dumpMode & DEBUG_DETAIL) != 0)
 				DebugMsg(DEBUG_DETAIL | DEBUG_ERROR, "// Attempting to execute RSP command at invalid RDRAM location\n");
@@ -42,21 +47,22 @@ void _ProcessDList()
 			break;
 		}
 
-		RSP.w0 = *(u32*)&RDRAM[RSP.PC[RSP.PCi]];
-		RSP.w1 = *(u32*)&RDRAM[RSP.PC[RSP.PCi] + 4];
-		RSP.cmd = _SHIFTR(RSP.w0, 24, 8);
+		const u32 w0 = *(u32*)&RDRAM[pc];
+		const u32 w1 = *(u32*)&RDRAM[pc + 4];
+		const u32 cmd = _SHIFTR(w0, 24, 8);
+		RSP.w0 = w0;
+		RSP.w1 = w1;
+		RSP.cmd = cmd;
 
 #ifdef DEBUG_DUMP
 		DebugMsg(DEBUG_LOW, "0x%08lX: CMD=0x%02lX W0=0x%08lX W1=0x%08lX\n", RSP.PC[RSP.PCi], _SHIFTR(RSP.w0, 24, 8), RSP.w0, RSP.w1);
 #endif
 
-		RSP.PC[RSP.PCi] += 8;
-		u32 pci = RSP.PCi;
-		if (RSP.count == 1)
-			--pci;
-		RSP.nextCmd = _SHIFTR(*(u32*)&RDRAM[RSP.PC[pci]], 24, 8);
+		RSP.PC[pci] = nextPC;
+		const u32 lookahead = RSP.count == 1 ? RSP.PC[pci - 1] : nextPC;
+		RSP.nextCmd = _SHIFTR(*(u32*)&RDRAM[lookahead], 24, 8);
 
-		GBI.cmd[RSP.cmd](RSP.w0, RSP.w1);
+		GBI.cmd[cmd](w0, w1);
 		RSP_CheckDLCounter();
 	}
 }

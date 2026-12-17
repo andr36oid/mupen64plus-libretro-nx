@@ -814,8 +814,14 @@ static void pause_loop(void)
 
 /* called on vertical interrupt.
  * Allow the core to perform various things */
+#ifdef N64A35_BENCH
+void n64a35_bench_vi(void);
+#endif
 void new_vi(void)
 {
+#ifdef N64A35_BENCH
+    n64a35_bench_vi();
+#endif
 #if defined(PROFILE)
     timed_sections_refresh();
 #endif

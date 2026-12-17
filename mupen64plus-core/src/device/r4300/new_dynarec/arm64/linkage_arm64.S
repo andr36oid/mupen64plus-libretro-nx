@@ -53,6 +53,8 @@ fp_cycle_count         = offsetof_struct_new_dynarec_hot_state_cycle_count
 fp_pending_exception   = offsetof_struct_new_dynarec_hot_state_pending_exception
 fp_pcaddr              = offsetof_struct_new_dynarec_hot_state_pcaddr
 fp_stop                = offsetof_struct_new_dynarec_hot_state_stop
+fp_ram_offset          = (offsetof_struct_new_dynarec_hot_state_mini_ht - 8)
+fp_memory_map          = offsetof_struct_new_dynarec_hot_state_memory_map
 
 TEXT_SECTION
 
@@ -163,7 +165,25 @@ GLOBAL_FUNCTION(jump_vaddr_x7):
     mov    w0, w7
 
 GLOBAL_FUNCTION(jump_vaddr):
-    bl     get_addr_ht
+    /* andr36oid: get_addr_ht's lookup inline (ht_fast in new_dynarec.c: 32-byte bins of vaddr[2], tcaddr[2]),
+       the C call only on a miss; x1-x3 are caller-saved like in the call it replaces */
+    adrp   x1, ht_fast
+    add    x1, x1, :lo12:ht_fast
+    eor    w2, w0, w0, lsr #16
+    and    w2, w2, #0xffff
+    add    x1, x1, x2, lsl #5
+    ldp    w2, w3, [x1]
+    cmp    w2, w0
+    b.ne   .Ljv1
+    ldr    x0, [x1, #8]
+    br     x0
+.Ljv1:
+    cmp    w3, w0
+    b.ne   .Ljv2
+    ldr    x0, [x1, #16]
+    br     x0
+.Ljv2:
+    bl     get_addr
     br     x0
 
 GLOBAL_FUNCTION(verify_code):
@@ -257,6 +277,10 @@ GLOBAL_FUNCTION(new_dyna_start):
     stp    x27,x28,[x16,#64]
     stp    x29,x30,[x16,#80]
     sub    x29, x16, #saved_context
+    /* All jumps back into translated code stay inside this frame.
+       C calls preserve x27/x28 under AAPCS64, just like x29. */
+    add    x27, x29, #fp_memory_map
+    ldr    x28, [x29, #fp_ram_offset]
     ldr    x19, [x1]
     add    w0, w0, #0x40
     bl     new_recompile_block

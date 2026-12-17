@@ -1,5 +1,6 @@
 #include "opengl_Wrapper.h"
 #include "opengl_WrappedFunctions.h"
+#include "opengl_Bench.h"
 #include "Graphics/OpenGLContext/GLFunctions.h"
 #include <memory>
 #include <set>
@@ -59,8 +60,12 @@ namespace opengl {
 	std::map<std::string, FunctionWrapper::FunctionProfilingData> FunctionWrapper::m_functionProfiling;
 	std::chrono::time_point<std::chrono::high_resolution_clock> FunctionWrapper::m_lastProfilingOutput;
 #endif
-	BlockingReaderWriterQueue<std::shared_ptr<OpenGlCommand>> FunctionWrapper::m_commandQueue;
-	BlockingReaderWriterQueue<std::shared_ptr<OpenGlCommand>> FunctionWrapper::m_commandQueueHighPriority;
+	// Both queues borrow commands. Construct the owner first so it outlives
+	// both queues, including context resets and game restarts. On unload the
+	// frontend pumps commandLoop through ShutdownCommand and joins the producer.
+	OpenGlCommandPool OpenGlCommandPool::s_pool;
+	BlockingReaderWriterQueue<OpenGlCommand *> FunctionWrapper::m_commandQueue;
+	BlockingReaderWriterQueue<OpenGlCommand *> FunctionWrapper::m_commandQueueHighPriority;
 
 
 	// Texture names made ahead of time on the GL thread, so a texture cache miss
@@ -79,7 +84,7 @@ namespace opengl {
 		{
 		}
 
-		static std::shared_ptr<OpenGlCommand> get()
+		static OpenGlCommand *get()
 		{
 			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
 			return getFromPool<GlTexNamePoolRefillCommand>(poolId);
@@ -102,7 +107,7 @@ namespace opengl {
 		s_texNameRefillQueued.store(false, std::memory_order_release);
 	}
 
-	void FunctionWrapper::executeCommand(std::shared_ptr<OpenGlCommand> _command)
+	void FunctionWrapper::executeCommand(OpenGlCommand *_command)
 	{
 #if !defined(GL_DEBUG)
 		m_commandQueue.enqueue(_command);
@@ -121,7 +126,7 @@ namespace opengl {
 #endif
 	}
 
-	void FunctionWrapper::executePriorityCommand(std::shared_ptr<OpenGlCommand> _command)
+	void FunctionWrapper::executePriorityCommand(OpenGlCommand *_command)
 	{
 #if !defined(GL_DEBUG)
 		m_commandQueueHighPriority.enqueue(_command);
@@ -147,7 +152,7 @@ namespace opengl {
 		threaded_gl_safe_shutdown = false;
         
 		while (!timeToShutdown) {
-			std::shared_ptr<OpenGlCommand> command;
+			OpenGlCommand *command;
 
 			if (m_commandQueueHighPriority.peek() != nullptr) {
 				while (m_commandQueueHighPriority.try_dequeue(command)) {
@@ -225,7 +230,7 @@ namespace opengl {
 		{
 		}
 
-		static std::shared_ptr<OpenGlCommand> get(unsigned _gen)
+		static OpenGlCommand *get(unsigned _gen)
 		{
 			static int poolId = OpenGlCommandPool::get().getNextAvailablePool();
 			auto ptr = getFromPool<ReadbackFenceCommand>(poolId);
@@ -269,6 +274,7 @@ namespace opengl {
 			std::lock_guard<std::mutex> lock(s_readback.mutex);
 			gen = s_readback.gen;
 		}
+		BENCH_GL();
 		executeCommand(ReadbackFenceCommand::get(gen));
 		return true;
 	}
@@ -335,6 +341,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBlendFunc(GLenum sfactor, GLenum dfactor)
 	{
+		BENCH_GL(sfactor, dfactor);
 		if (m_threaded_wrapper)
 			executeCommand(GlBlendFuncCommand::get(sfactor, dfactor));
 		else
@@ -343,6 +350,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBlendFuncSeparate(GLenum sfactorcolor, GLenum dfactorcolor, GLenum sfactoralpha, GLenum dfactoralpha)
 	{
+		BENCH_GL(sfactorcolor, dfactorcolor, sfactoralpha, dfactoralpha);
 		if (m_threaded_wrapper)
 			executeCommand(GlBlendFuncSeparateCommand::get(sfactorcolor, dfactorcolor, sfactoralpha, dfactoralpha));
 		else
@@ -352,6 +360,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrPixelStorei(GLenum pname, GLint param)
 	{
+		BENCH_GL(pname, param);
 		if (m_threaded_wrapper)
 			executeCommand(GlPixelStoreiCommand::get(pname, param));
 		else
@@ -360,6 +369,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrClearColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
 	{
+		BENCH_GL(red, green, blue, alpha);
 		if (m_threaded_wrapper)
 			executeCommand(GlClearColorCommand::get(red, green, blue, alpha));
 		else
@@ -368,6 +378,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrCullFace(GLenum mode)
 	{
+		BENCH_GL(mode);
 		if (m_threaded_wrapper)
 			executeCommand(GlCullFaceCommand::get(mode));
 		else
@@ -376,6 +387,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDepthFunc(GLenum func)
 	{
+		BENCH_GL(func);
 		if (m_threaded_wrapper)
 			executeCommand(GlDepthFuncCommand::get(func));
 		else
@@ -384,6 +396,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDepthMask(GLboolean flag)
 	{
+		BENCH_GL(flag);
 		if (m_threaded_wrapper)
 			executeCommand(GlDepthMaskCommand::get(flag));
 		else
@@ -392,6 +405,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDisable(GLenum cap)
 	{
+		BENCH_GL(cap);
 		if (m_threaded_wrapper)
 			executeCommand(GlDisableCommand::get(cap));
 		else
@@ -400,6 +414,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrEnable(GLenum cap)
 	{
+		BENCH_GL(cap);
 		if (m_threaded_wrapper)
 			executeCommand(GlEnableCommand::get(cap));
 		else
@@ -408,6 +423,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDisablei(GLenum target, GLuint index)
 	{
+		BENCH_GL(target, index);
 		if (m_threaded_wrapper)
 			executeCommand(GlDisableiCommand::get(target, index));
 		else
@@ -416,6 +432,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrEnablei(GLenum target, GLuint index)
 	{
+		BENCH_GL(target, index);
 		if (m_threaded_wrapper)
 			executeCommand(GlEnableiCommand::get(target, index));
 		else
@@ -424,6 +441,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrPolygonOffset(GLfloat factor, GLfloat units)
 	{
+		BENCH_GL(factor, units);
 		if (m_threaded_wrapper)
 			executeCommand(GlPolygonOffsetCommand::get(factor, units));
 		else
@@ -432,6 +450,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrScissor(GLint x, GLint y, GLsizei width, GLsizei height)
 	{
+		BENCH_GL(x, y, width, height);
 		if (m_threaded_wrapper)
 			executeCommand(GlScissorCommand::get(x, y, width, height));
 		else
@@ -440,6 +459,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrViewport(GLint x, GLint y, GLsizei width, GLsizei height)
 	{
+		BENCH_GL(x, y, width, height);
 		if (m_threaded_wrapper)
 			executeCommand(GlViewportCommand::get(x, y, width, height));
 		else
@@ -448,6 +468,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBindTexture(GLenum target, GLuint texture)
 	{
+		BENCH_GL(target, bench::texture(texture));
 		if (m_threaded_wrapper)
 			executeCommand(GlBindTextureCommand::get(target, texture));
 		else
@@ -456,6 +477,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const void *pixels)
 	{
+		BENCH_GL(target, level, internalformat, width, height, border, format, type);
 		if (m_threaded_wrapper) {
 			int totalBytes = getTextureBytes(format, type, width, height);
 
@@ -468,6 +490,7 @@ namespace opengl {
 				LOG(LOG_ERROR, "INVALID TEXTURE: format=%d type=%d total=%d", format, type, totalBytes);
 			}
 
+			BENCH_DATA(upload(data));
 			executeCommand(GlTexImage2DCommand::get(target, level, internalformat, width, height, border,
 				format, type, data));
 		}
@@ -477,6 +500,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTexParameteri(GLenum target, GLenum pname, GLint param)
 	{
+		BENCH_GL(target, pname, param);
 		if (m_threaded_wrapper)
 			executeCommand(GlTexParameteriCommand::get(target, pname, param));
 		else
@@ -485,6 +509,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetIntegerv(GLenum pname, GLint* data)
 	{
+		BENCH_GL(pname);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetIntegervCommand::get(pname, data));
 		else
@@ -493,6 +518,7 @@ namespace opengl {
 
 	const GLubyte* FunctionWrapper::wrGetString(GLenum name)
 	{
+		BENCH_GL(name);
 		const GLubyte* returnValue;
 
 		if (m_threaded_wrapper)
@@ -505,6 +531,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void *pixels)
 	{
+		BENCH_GL(x, y, width, height, format, type, pixels != nullptr);
 		if (m_threaded_wrapper)
 			if (pixels == nullptr) {
 				GlReadPixelsAsyncCommand::setBoundBuffer(GlBindBufferCommand::getBoundBuffer(GL_PIXEL_PACK_BUFFER));
@@ -518,6 +545,7 @@ namespace opengl {
 
 	void  FunctionWrapper::wrTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *pixels)
 	{
+		BENCH_GL(target, level, xoffset, yoffset, width, height, format, type);
 		if (m_threaded_wrapper) {
 			int totalBytes = getTextureBytes(format, type, width, height);
 
@@ -530,6 +558,7 @@ namespace opengl {
 				LOG(LOG_ERROR, "INVALID TEXTURE: format=%d type=%d total=%d", format, type, totalBytes);
 			}
 
+			BENCH_DATA(upload(data));
 			executeCommand(GlTexSubImage2DUnbufferedCommand::get(target, level, xoffset, yoffset, width, height, format, type, data));
 		} else
 			ptrTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, pixels);
@@ -537,12 +566,14 @@ namespace opengl {
 
 	void FunctionWrapper::wrDrawArrays(GLenum mode, GLint first, GLsizei count)
 	{
+		BENCH_GL(mode, first, count);
 		if (m_threaded_wrapper) {
 			if (m_fastVertexAttributes) {
 				executeCommand(GlDrawArraysCommand::get(mode, first, count));
 			} else {
 				const char* ptr = GlVertexAttribPointerManager::getSmallestPtr();
 				PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(ptr, (count + 1)*GlVertexAttribPointerManager::getStride());
+				BENCH_DATA(vertices(buffer, count, first));
 				executeCommand(GlDrawArraysUnbufferedCommand::get(mode, first, count, buffer));
 			}
 		} else {
@@ -553,6 +584,7 @@ namespace opengl {
 	GLenum FunctionWrapper::wrGetError()
 	{
 #ifdef GL_DEBUG
+		BENCH_GL();
 		GLenum returnValue;
 
 		if (m_threaded_wrapper)
@@ -568,6 +600,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices)
 	{
+		BENCH_GL(mode, count, type);
 		if (!m_threaded_wrapper) {
 			ptrDrawElements(mode, count, type, indices);
 			return;
@@ -614,11 +647,14 @@ namespace opengl {
 		PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(ptr, (maxElementIndex + 1)*GlVertexAttribPointerManager::getStride());
 		PoolBufferPointer elementsCopy = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(indices), count*typeSizeBytes);
 
+		BENCH_DATA(upload(elementsCopy));
+		BENCH_DATA(vertices(buffer, count, 0, indices, typeSizeBytes));
 		executeCommand(GlDrawElementsUnbufferedCommand::get(mode, count, type, elementsCopy, buffer));
 	}
 
 	void FunctionWrapper::wrLineWidth(GLfloat width)
 	{
+		BENCH_GL(width);
 		if (m_threaded_wrapper)
 			executeCommand(GlLineWidthCommand::get(width));
 		else
@@ -627,6 +663,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrClear(GLbitfield mask)
 	{
+		BENCH_GL(mask);
 		if (m_threaded_wrapper)
 			executeCommand(GlClearCommand::get(mask));
 		else
@@ -635,6 +672,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrClearBufferfv(GLenum buffer, GLint drawbuffer, const GLfloat *value)
 	{
+		BENCH_GL(buffer, drawbuffer);
 		if (!m_threaded_wrapper) {
 			ptrClearBufferfv(buffer, drawbuffer, value);
 			return;
@@ -655,11 +693,13 @@ namespace opengl {
 		}
 
 		PoolBufferPointer values = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(value), numValues*sizeof(GLfloat));
+		BENCH_DATA(upload(values));
 		executeCommand(GlClearBufferfvCommand::get(buffer, drawbuffer, values));
 	}
 
 	void FunctionWrapper::wrGetFloatv(GLenum pname, GLfloat* data)
 	{
+		BENCH_GL(pname);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlGetFloatvCommand::get(pname, data));
 		else
@@ -668,6 +708,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteTextures(GLsizei n, const GLuint *textures)
 	{
+		BENCH_GL(n);
+		BENCH_DATA(texture.deleted(n, textures));
 		if (m_threaded_wrapper) {
 			PoolBufferPointer texture = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(textures), n*sizeof(GLuint));
 			executeCommand(GlDeleteTexturesCommand::get(n, texture));
@@ -678,6 +720,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGenTextures(GLsizei n, GLuint* textures)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper) {
 			GLsizei got = 0;
 			while (got < n && s_texNamePool.try_dequeue(textures[got]))
@@ -690,10 +733,12 @@ namespace opengl {
 		}
 		else
 			ptrGenTextures(n, textures);
+		BENCH_DATA(texture.generated(n, textures));
 	}
 
 	void FunctionWrapper::wrTexParameterf(GLenum target, GLenum pname, GLfloat param)
 	{
+		BENCH_GL(target, pname, param);
 		if (m_threaded_wrapper)
 			executeCommand(GlTexParameterfCommand::get(target, pname, param));
 		else
@@ -702,6 +747,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrActiveTexture(GLenum texture)
 	{
+		BENCH_GL(texture);
 		if (m_threaded_wrapper)
 			executeCommand(GlActiveTextureCommand::get(texture));
 		else
@@ -710,6 +756,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBlendColor(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
 	{
+		BENCH_GL(red, green, blue, alpha);
 		if (m_threaded_wrapper)
 			executeCommand(GlBlendColorCommand::get(red, green, blue, alpha));
 		else
@@ -718,6 +765,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrReadBuffer(GLenum src)
 	{
+		BENCH_GL(src);
 		if (m_threaded_wrapper)
 			executeCommand(GlReadBufferCommand::get(src));
 		else
@@ -726,6 +774,7 @@ namespace opengl {
 
 	GLuint FunctionWrapper::wrCreateShader(GLenum type)
 	{
+		BENCH_GL(type);
 		GLuint returnValue;
 
 		if (m_threaded_wrapper)
@@ -733,11 +782,13 @@ namespace opengl {
 		else
 			returnValue = ptrCreateShader(type);
 
+		BENCH_DATA(shaderName.generated(1, &returnValue));
 		return returnValue;
 	}
 
 	void FunctionWrapper::wrCompileShader(GLuint shader)
 	{
+		BENCH_GL(bench::shaderName(shader));
 		if (m_threaded_wrapper)
 			executeCommand(GlCompileShaderCommand::get(shader));
 		else
@@ -746,6 +797,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrShaderSource(GLuint shader, GLsizei count, const GLchar *const*string, const GLint *length)
 	{
+		BENCH_GL(bench::shaderName(shader), count);
 		if (m_threaded_wrapper) {
 			std::vector<std::string> stringData(count);
 
@@ -761,6 +813,7 @@ namespace opengl {
 				}
 			}
 
+			BENCH_DATA(sources(stringData));
 			executeCommand(GlShaderSourceCommand::get(shader, stringData));
 		} else
 			ptrShaderSource(shader, count, string, length);
@@ -768,6 +821,7 @@ namespace opengl {
 
 	GLuint FunctionWrapper::wrCreateProgram()
 	{
+		BENCH_GL();
 		GLuint returnValue;
 
 		if (m_threaded_wrapper)
@@ -775,11 +829,13 @@ namespace opengl {
 		else
 			returnValue = ptrCreateProgram();
 
+		BENCH_DATA(programName.generated(1, &returnValue));
 		return returnValue;
 	}
 
 	void FunctionWrapper::wrAttachShader(GLuint program, GLuint shader)
 	{
+		BENCH_GL(bench::programName(program), bench::shaderName(shader));
 		if (m_threaded_wrapper)
 			executeCommand(GlAttachShaderCommand::get(program, shader));
 		else
@@ -788,6 +844,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrLinkProgram(GLuint program)
 	{
+		BENCH_GL(bench::programName(program));
 		if (m_threaded_wrapper)
 			executeCommand(GlLinkProgramCommand::get(program));
 		else
@@ -796,6 +853,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUseProgram(GLuint program)
 	{
+		BENCH_GL(bench::programName(program));
 		if (m_threaded_wrapper)
 			executeCommand(GlUseProgramCommand::get(program));
 		else
@@ -804,6 +862,8 @@ namespace opengl {
 
 	GLint FunctionWrapper::wrGetUniformLocation(GLuint program, const GLchar *name)
 	{
+		BENCH_GL(bench::programName(program));
+		BENCH_DATA(string(name));
 		GLint returnValue;
 
 		if (m_threaded_wrapper)
@@ -816,6 +876,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform1i(GLint location, GLint v0)
 	{
+		BENCH_GL(location, v0);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniform1iCommand::get(location, v0));
 		else
@@ -824,6 +885,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform1f(GLint location, GLfloat v0)
 	{
+		BENCH_GL(location, v0);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniform1fCommand::get(location, v0));
 		else
@@ -832,6 +894,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform2f(GLint location, GLfloat v0, GLfloat v1)
 	{
+		BENCH_GL(location, v0, v1);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniform2fCommand::get(location, v0, v1));
 		else
@@ -840,6 +903,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform2i(GLint location, GLint v0, GLint v1)
 	{
+		BENCH_GL(location, v0, v1);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniform2iCommand::get(location, v0, v1));
 		else
@@ -848,6 +912,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform4i(GLint location, GLint v0, GLint v1, GLint v2, GLint v3)
 	{
+		BENCH_GL(location, v0, v1, v2, v3);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniform4iCommand::get(location, v0, v1, v2, v3));
 		else
@@ -857,6 +922,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform4f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3)
 	{
+		BENCH_GL(location, v0, v1, v2, v3);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniform4fCommand::get(location, v0, v1, v2, v3));
 		else
@@ -865,8 +931,10 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform3fv(GLint location, GLsizei count, const GLfloat *value)
 	{
+		BENCH_GL(location, count);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer values = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(value), 3 * sizeof(GLfloat) * count);
+			BENCH_DATA(upload(values));
 			executeCommand(GlUniform3fvCommand::get(location, count, values));
 		} else
 			ptrUniform3fv(location, count, value);
@@ -874,8 +942,10 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniform4fv(GLint location, GLsizei count, const GLfloat *value)
 	{
+		BENCH_GL(location, count);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer values = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(value), 4 * sizeof(GLfloat) * count);
+			BENCH_DATA(upload(values));
 			executeCommand(GlUniform4fvCommand::get(location, count, values));
 		} else
 			ptrUniform4fv(location, count, value);
@@ -883,6 +953,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDetachShader(GLuint program, GLuint shader)
 	{
+		BENCH_GL(bench::programName(program), bench::shaderName(shader));
 		if (m_threaded_wrapper)
 			executeCommand(GlDetachShaderCommand::get(program, shader));
 		else
@@ -891,6 +962,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteShader(GLuint shader)
 	{
+		BENCH_GL(bench::shaderName(shader));
 		if (m_threaded_wrapper)
 			executeCommand(GlDeleteShaderCommand::get(shader));
 		else
@@ -899,6 +971,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteProgram(GLuint program)
 	{
+		BENCH_GL(bench::programName(program));
 		if (m_threaded_wrapper)
 			executeCommand(GlDeleteProgramCommand::get(program));
 		else
@@ -907,6 +980,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetProgramInfoLog(GLuint program, GLsizei bufSize, GLsizei* length, GLchar *infoLog)
 	{
+		BENCH_GL(bench::programName(program), bufSize);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetProgramInfoLogCommand::get(program, bufSize, length, infoLog));
 		else
@@ -915,6 +989,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei* length, GLchar *infoLog)
 	{
+		BENCH_GL(bench::shaderName(shader), bufSize);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetShaderInfoLogCommand::get(shader, bufSize, length, infoLog));
 		else
@@ -923,6 +998,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetShaderiv(GLuint shader, GLenum pname, GLint* params)
 	{
+		BENCH_GL(bench::shaderName(shader), pname);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetShaderivCommand::get(shader, pname, params));
 		else
@@ -931,6 +1007,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetProgramiv(GLuint program, GLenum pname, GLint* params)
 	{
+		BENCH_GL(bench::programName(program), pname);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetProgramivCommand::get(program, pname, params));
 		else
@@ -939,6 +1016,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrEnableVertexAttribArray(GLuint index)
 	{
+		BENCH_GL(index);
 		if (m_threaded_wrapper) {
 			GlVertexAttribPointerManager::enableVertexAttributeIndex(index);
 			executeCommand(GlEnableVertexAttribArrayCommand::get(index));
@@ -949,6 +1027,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDisableVertexAttribArray(GLuint index)
 	{
+		BENCH_GL(index);
 		if (m_threaded_wrapper) {
 			GlVertexAttribPointerManager::disableVertexAttributeIndex(index);
 			executeCommand(GlDisableVertexAttribArrayCommand::get(index));
@@ -958,6 +1037,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrVertexAttribPointer(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer)
 	{
+		BENCH_GL(index, size, type, normalized, stride, m_fastVertexAttributes ? uintptr_t(pointer) : 0);
 		if (m_threaded_wrapper) {
 			if (m_fastVertexAttributes) {
 				executeCommand(GlVertexAttribPointerBufferedCommand::get(index, size, type, normalized, stride, pointer));
@@ -972,6 +1052,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrBindAttribLocation(GLuint program, GLuint index, const GLchar *name)
 	{
+		BENCH_GL(bench::programName(program), index);
+		BENCH_DATA(string(name));
 		if (m_threaded_wrapper)
 			executeCommand(GlBindAttribLocationCommand::get(program, index, name));
 		else
@@ -980,6 +1062,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrVertexAttrib1f(GLuint index, GLfloat x)
 	{
+		BENCH_GL(index, x);
 		if (m_threaded_wrapper)
 			executeCommand(GlVertexAttrib1fCommand::get(index, x));
 		else
@@ -988,6 +1071,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrVertexAttrib4f(GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 	{
+		BENCH_GL(index, x, y, z, w);
 		if (m_threaded_wrapper)
 			executeCommand(GlVertexAttrib4fCommand::get(index, x, y, z, w));
 		else
@@ -996,8 +1080,10 @@ namespace opengl {
 
 	void FunctionWrapper::wrVertexAttrib4fv(GLuint index, const GLfloat *v)
 	{
+		BENCH_GL(index);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer values = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(v), 4 * sizeof(GLfloat));
+			BENCH_DATA(upload(values));
 			executeCommand(GlVertexAttrib4fvCommand::get(index, values));
 		} else
 			ptrVertexAttrib4fv(index, v);
@@ -1005,6 +1091,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDepthRangef(GLfloat n, GLfloat f)
 	{
+		BENCH_GL(n, f);
 		if (m_threaded_wrapper)
 			executeCommand(GlDepthRangefCommand::get(n, f));
 		else
@@ -1013,6 +1100,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrClearDepthf(GLfloat d)
 	{
+		BENCH_GL(d);
 		if (m_threaded_wrapper)
 			executeCommand(GlClearDepthfCommand::get(d));
 		else
@@ -1021,8 +1109,10 @@ namespace opengl {
 
 	void FunctionWrapper::wrDrawBuffers(GLsizei n, const GLenum *bufs)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer bufsPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(bufs), n*sizeof(GLenum));
+			BENCH_DATA(upload(bufsPtr));
 			executeCommand(GlDrawBuffersCommand::get(n, bufsPtr));
 		} else
 			ptrDrawBuffers(n, bufs);
@@ -1030,14 +1120,17 @@ namespace opengl {
 
 	void FunctionWrapper::wrGenFramebuffers(GLsizei n, GLuint* framebuffers)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlGenFramebuffersCommand::get(n, framebuffers));
 		else
 			ptrGenFramebuffers(n, framebuffers);
+		BENCH_DATA(framebufferName.generated(n, framebuffers));
 	}
 
 	void FunctionWrapper::wrBindFramebuffer(GLenum target, GLuint framebuffer)
 	{
+		BENCH_GL(target, bench::framebufferName(framebuffer));
 		if (m_threaded_wrapper)
 			executeCommand(GlBindFramebufferCommand::get(target, framebuffer));
 		else
@@ -1046,6 +1139,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteFramebuffers(GLsizei n, const GLuint *framebuffers)
 	{
+		BENCH_GL(n);
+		BENCH_DATA(framebufferName.deleted(n, framebuffers));
 		if (m_threaded_wrapper) {
 			PoolBufferPointer framebuffersPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(framebuffers), n*sizeof(GLuint));
 			executeCommand(GlDeleteFramebuffersCommand::get(n, framebuffersPtr));
@@ -1055,6 +1150,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level)
 	{
+		BENCH_GL(target, attachment, textarget, bench::texture(texture), level);
 		if (m_threaded_wrapper)
 			executeCommand(GlFramebufferTexture2DCommand::get(target, attachment, textarget, texture, level));
 		else
@@ -1063,6 +1159,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTexImage2DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLboolean fixedsamplelocations)
 	{
+		BENCH_GL(target, samples, internalformat, width, height, fixedsamplelocations);
 		if (m_threaded_wrapper)
 			executeCommand(GlTexImage2DMultisampleCommand::get(target, samples, internalformat, width, height, fixedsamplelocations));
 		else
@@ -1071,6 +1168,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTexStorage2DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLboolean fixedsamplelocations)
 	{
+		BENCH_GL(target, samples, internalformat, width, height, fixedsamplelocations);
 		if (m_threaded_wrapper)
 			executeCommand(GlTexStorage2DMultisampleCommand::get(target, samples, internalformat, width, height, fixedsamplelocations));
 		else
@@ -1079,14 +1177,17 @@ namespace opengl {
 
 	void FunctionWrapper::wrGenRenderbuffers(GLsizei n, GLuint* renderbuffers)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlGenRenderbuffersCommand::get(n, renderbuffers));
 		else
 			ptrGenRenderbuffers(n, renderbuffers);
+		BENCH_DATA(renderbufferName.generated(n, renderbuffers));
 	}
 
 	void FunctionWrapper::wrBindRenderbuffer(GLenum target, GLuint renderbuffer)
 	{
+		BENCH_GL(target, bench::renderbufferName(renderbuffer));
 		if (m_threaded_wrapper)
 			executeCommand(GlBindRenderbufferCommand::get(target, renderbuffer));
 		else
@@ -1095,6 +1196,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei width, GLsizei height)
 	{
+		BENCH_GL(target, internalformat, width, height);
 		if (m_threaded_wrapper)
 			executeCommand(GlRenderbufferStorageCommand::get(target, internalformat, width, height));
 		else
@@ -1103,6 +1205,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers)
 	{
+		BENCH_GL(n);
+		BENCH_DATA(renderbufferName.deleted(n, renderbuffers));
 		if (m_threaded_wrapper) {
 			PoolBufferPointer renderbuffersPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(renderbuffers), n*sizeof(GLuint));
 			executeCommand(GlDeleteRenderbuffersCommand::get(n, renderbuffersPtr));
@@ -1112,6 +1216,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer)
 	{
+		BENCH_GL(target, attachment, renderbuffertarget, bench::renderbufferName(renderbuffer));
 		if (m_threaded_wrapper)
 			executeCommand(GlFramebufferRenderbufferCommand::get(target, attachment, renderbuffertarget, renderbuffer));
 		else
@@ -1121,6 +1226,7 @@ namespace opengl {
 	GLenum FunctionWrapper::wrCheckFramebufferStatus(GLenum target)
 	{
 #ifdef GL_DEBUG
+		BENCH_GL(target);
 		GLenum returnValue;
 
 		if (m_threaded_wrapper)
@@ -1136,6 +1242,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)
 	{
+		BENCH_GL(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
 		if (m_threaded_wrapper)
 			executeCommand(GlBlitFramebufferCommand::get(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter));
 		else
@@ -1144,14 +1251,17 @@ namespace opengl {
 
 	void FunctionWrapper::wrGenVertexArrays(GLsizei n, GLuint* arrays)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlGenVertexArraysCommand::get(n, arrays));
 		else
 			ptrGenVertexArrays(n, arrays);
+		BENCH_DATA(vertexArrayName.generated(n, arrays));
 	}
 
 	void FunctionWrapper::wrBindVertexArray(GLuint array)
 	{
+		BENCH_GL(bench::vertexArrayName(array));
 		if (m_threaded_wrapper)
 			executeCommand(GlBindVertexArrayCommand::get(array));
 		else
@@ -1160,6 +1270,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteVertexArrays(GLsizei n, const GLuint *arrays)
 	{
+		BENCH_GL(n);
+		BENCH_DATA(vertexArrayName.deleted(n, arrays));
 		if (m_threaded_wrapper) {
 			PoolBufferPointer arraysPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(arrays), n*sizeof(GLuint));
 			executeCommand(GlDeleteVertexArraysCommand::get(n, arraysPtr));
@@ -1169,14 +1281,17 @@ namespace opengl {
 
 	void FunctionWrapper::wrGenBuffers(GLsizei n, GLuint* buffers)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlGenBuffersCommand::get(n, buffers));
 		else
 			ptrGenBuffers(n, buffers);
+		BENCH_DATA(bufferName.generated(n, buffers));
 	}
 
 	void FunctionWrapper::wrBindBuffer(GLenum target, GLuint buffer)
 	{
+		BENCH_GL(target, bench::bufferName(buffer));
 		if (m_threaded_wrapper) {
 			GlBindBufferCommand::setBoundBuffer(target, buffer);
 			executeCommand(GlBindBufferCommand::get(target, buffer));
@@ -1187,6 +1302,7 @@ namespace opengl {
 
 	void  FunctionWrapper::wrBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
 	{
+		BENCH_GL(target, size, usage);
 		if (m_threaded_wrapper) {
 			if (target == GL_ARRAY_BUFFER || target == GL_ELEMENT_ARRAY_BUFFER)
 				m_fastVertexAttributes = true;
@@ -1195,6 +1311,7 @@ namespace opengl {
 			if (data != nullptr) {
 				dataPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(data), size);
 			}
+			BENCH_DATA(upload(dataPtr));
 			executeCommand(GlBufferDataCommand::get(target, size, dataPtr, usage));
 		}
 		else
@@ -1203,6 +1320,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrMapBuffer(GLenum target, GLenum access)
 	{
+		BENCH_GL(target, access);
 		if (m_threaded_wrapper)
 			executeCommand(GlMapBufferCommand::get(target, access));
 		else
@@ -1211,6 +1329,7 @@ namespace opengl {
 
 	void* FunctionWrapper::wrMapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access)
 	{
+		BENCH_GL(target, offset, length, access);
 		void* returnValue;
 
 		if (m_threaded_wrapper) {
@@ -1238,6 +1357,7 @@ namespace opengl {
 
 	GLboolean FunctionWrapper::wrUnmapBuffer(GLenum target)
 	{
+		BENCH_GL(target);
 		GLboolean returnValue = GL_TRUE;
 
 		if (m_threaded_wrapper) {
@@ -1252,6 +1372,7 @@ namespace opengl {
 				auto dataToCopy = GlMapBufferRangeWriteAsyncCommand::getData(targetTemp, lengthTemp);
 
 				PoolBufferPointer buffer = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<char*>(dataToCopy->data()), dataToCopy->size());
+				BENCH_DATA(bytes(dataToCopy->data(), lengthTemp));
 				executeCommand(GlMapBufferRangeWriteAsyncCommand::get(targetTemp, offsetTemp, lengthTemp, accessTemp, buffer));
 				GlMapBufferRangeWriteAsyncCommand::setTemp(0, 0, 0, 0);
 			}
@@ -1265,6 +1386,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteBuffers(GLsizei n, const GLuint *buffers)
 	{
+		BENCH_GL(n);
+		BENCH_DATA(bufferName.deleted(n, buffers));
 		if (m_threaded_wrapper) {
 			PoolBufferPointer buffersPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(buffers), n*sizeof(GLuint));
 			executeCommand(GlDeleteBuffersCommand::get(n, buffersPtr));
@@ -1275,6 +1398,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBindImageTexture(GLuint unit, GLuint texture, GLint level, GLboolean layered, GLint layer, GLenum access, GLenum format)
 	{
+		BENCH_GL(unit, bench::texture(texture), level, layered, layer, access, format);
 		if (m_threaded_wrapper)
 			executeCommand(GlBindImageTextureCommand::get(unit, texture, level, layered, layer, access, format));
 		else
@@ -1283,6 +1407,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrMemoryBarrier(GLbitfield barriers)
 	{
+		BENCH_GL(barriers);
 		if (m_threaded_wrapper)
 			executeCommand(GlMemoryBarrierCommand::get(barriers));
 		else
@@ -1291,6 +1416,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTextureBarrier()
 	{
+		BENCH_GL();
 		if (m_threaded_wrapper)
 			executeCommand(GlTextureBarrierCommand::get());
 		else
@@ -1299,6 +1425,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTextureBarrierNV()
 	{
+		BENCH_GL();
 		if (m_threaded_wrapper)
 			executeCommand(GlTextureBarrierNVCommand::get());
 		else
@@ -1307,6 +1434,7 @@ namespace opengl {
 
 	const GLubyte* FunctionWrapper::wrGetStringi(GLenum name, GLuint index)
 	{
+		BENCH_GL(name, index);
 		const GLubyte* returnValue;
 
 		if (m_threaded_wrapper)
@@ -1319,8 +1447,10 @@ namespace opengl {
 
 	void FunctionWrapper::wrInvalidateFramebuffer(GLenum target, GLsizei numAttachments, const GLenum *attachments)
 	{
+		BENCH_GL(target, numAttachments);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer attachmentsPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(attachments), numAttachments*sizeof(GLenum));
+			BENCH_DATA(upload(attachmentsPtr));
 			executeCommand(GlInvalidateFramebufferCommand::get(target, numAttachments, attachmentsPtr));
 		} else
 			ptrInvalidateFramebuffer(target, numAttachments, attachments);
@@ -1328,6 +1458,7 @@ namespace opengl {
 
 	void  FunctionWrapper::wrBufferStorage(GLenum target, GLsizeiptr size, const void *data, GLbitfield flags)
 	{
+		BENCH_GL(target, size, flags);
 		if (m_threaded_wrapper) {
 			if (target == GL_ARRAY_BUFFER || target == GL_ELEMENT_ARRAY_BUFFER)
 				m_fastVertexAttributes = true;
@@ -1337,6 +1468,7 @@ namespace opengl {
 				dataPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(data), size);
 			}
 
+			BENCH_DATA(upload(dataPtr));
 			executeCommand(GlBufferStorageCommand::get(target, size, dataPtr, flags));
 		} else
 			ptrBufferStorage(target, size, data, flags);
@@ -1344,6 +1476,7 @@ namespace opengl {
 
 	GLsync FunctionWrapper::wrFenceSync(GLenum condition, GLbitfield flags)
 	{
+		BENCH_GL(condition, flags);
 		GLsync returnValue;
 
 		if (m_threaded_wrapper)
@@ -1351,11 +1484,13 @@ namespace opengl {
 		else
 			returnValue = ptrFenceSync(condition, flags);
 
+		BENCH_DATA(handle(returnValue));
 		return returnValue;
 	}
 
 	void FunctionWrapper::wrClientWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout)
 	{
+		BENCH_GL(bench::handle(sync), flags, timeout);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlClientWaitSyncCommand::get(sync, flags, timeout));
 		else
@@ -1364,6 +1499,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDeleteSync(GLsync sync)
 	{
+		BENCH_GL(bench::handle(sync));
+		BENCH_DATA(handles.erase(sync));
 		if (m_threaded_wrapper)
 			executeCommand(GlDeleteSyncCommand::get(sync));
 		else
@@ -1372,6 +1509,8 @@ namespace opengl {
 
 	GLuint FunctionWrapper::wrGetUniformBlockIndex(GLuint program, GLchar *uniformBlockName)
 	{
+		BENCH_GL(bench::programName(program));
+		BENCH_DATA(string(uniformBlockName));
 		GLuint returnValue;
 
 		if (m_threaded_wrapper)
@@ -1384,6 +1523,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrUniformBlockBinding(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding)
 	{
+		BENCH_GL(bench::programName(program), uniformBlockIndex, uniformBlockBinding);
 		if (m_threaded_wrapper)
 			executeCommand(GlUniformBlockBindingCommand::get(program, uniformBlockIndex, uniformBlockBinding));
 		else
@@ -1392,6 +1532,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetActiveUniformBlockiv(GLuint program, GLuint uniformBlockIndex, GLenum pname, GLint* params)
 	{
+		BENCH_GL(bench::programName(program), uniformBlockIndex, pname);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetActiveUniformBlockivCommand::get(program, uniformBlockIndex, pname, params));
 		else
@@ -1400,6 +1541,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetUniformIndices(GLuint program, GLsizei uniformCount, const GLchar *const*uniformNames, GLuint* uniformIndices)
 	{
+		BENCH_GL(bench::programName(program), uniformCount);
+		BENCH_DATA(strings(uniformCount, uniformNames));
 		if (m_threaded_wrapper)
 			executeCommand(GlGetUniformIndicesCommand::get(program, uniformCount, uniformNames, uniformIndices));
 		else
@@ -1408,6 +1551,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetActiveUniformsiv(GLuint program, GLsizei uniformCount, const GLuint *uniformIndices, GLenum pname, GLint* params)
 	{
+		BENCH_GL(bench::programName(program), uniformCount, pname);
+		BENCH_DATA(bytes(uniformIndices, uniformCount * sizeof(*uniformIndices)));
 		if (m_threaded_wrapper)
 			executeCommand(GlGetActiveUniformsivCommand::get(program, uniformCount, uniformIndices, pname, params));
 		else
@@ -1416,6 +1561,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrBindBufferBase(GLenum target, GLuint index, GLuint buffer)
 	{
+		BENCH_GL(target, index, bench::bufferName(buffer));
 		if (m_threaded_wrapper)
 			executeCommand(GlBindBufferBaseCommand::get(target, index, buffer));
 		else
@@ -1424,12 +1570,14 @@ namespace opengl {
 
 	void  FunctionWrapper::wrBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size, const void *data)
 	{
+		BENCH_GL(target, offset, size);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer dataPtr;
 			if (data != nullptr) {
 				dataPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(data), size);
 			}
 
+			BENCH_DATA(upload(dataPtr));
 			executeCommand(GlBufferSubDataCommand::get(target, offset, size, dataPtr));
 		} else
 			ptrBufferSubData(target, offset, size, data);
@@ -1437,6 +1585,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrGetProgramBinary(GLuint program, GLsizei bufSize, GLsizei* length, GLenum* binaryFormat, void *binary)
 	{
+		BENCH_GL(bench::programName(program), bufSize);
 		if (m_threaded_wrapper)
 			executeCommand(GlGetProgramBinaryCommand::get(program, bufSize, length, binaryFormat, binary));
 		else
@@ -1445,8 +1594,10 @@ namespace opengl {
 
 	void  FunctionWrapper::wrProgramBinary(GLuint program, GLenum binaryFormat, const void *binary, GLsizei length)
 	{
+		BENCH_GL(bench::programName(program), binaryFormat, length);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer binaryPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(binary), length);
+			BENCH_DATA(upload(binaryPtr));
 			executeCommand(GlProgramBinaryCommand::get(program, binaryFormat, binaryPtr, length));
 		} else
 			ptrProgramBinary(program, binaryFormat, binary, length);
@@ -1454,6 +1605,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrProgramParameteri(GLuint program, GLenum pname, GLint value)
 	{
+		BENCH_GL(bench::programName(program), pname, value);
 		if (m_threaded_wrapper)
 			executeCommand(GlProgramParameteriCommand::get(program, pname, value));
 		else
@@ -1462,6 +1614,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTexStorage2D(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
 	{
+		BENCH_GL(target, levels, internalformat, width, height);
 		if (m_threaded_wrapper)
 			executeCommand(GlTexStorage2DCommand::get(target, levels, internalformat, width, height));
 		else
@@ -1470,6 +1623,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTextureStorage2D(GLuint texture, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
 	{
+		BENCH_GL(bench::texture(texture), levels, internalformat, width, height);
 		if (m_threaded_wrapper)
 			executeCommand(GlTextureStorage2DCommand::get(texture, levels, internalformat, width, height));
 		else
@@ -1478,6 +1632,7 @@ namespace opengl {
 
 	void  FunctionWrapper::wrTextureSubImage2D(GLuint texture, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *pixels)
 	{
+		BENCH_GL(bench::texture(texture), level, xoffset, yoffset, width, height, format, type);
 		if (m_threaded_wrapper) {
 			PoolBufferPointer data;
 			int totalBytes = getTextureBytes(format, type, width, height);
@@ -1489,6 +1644,7 @@ namespace opengl {
 				LOG(LOG_ERROR, "INVALID TEXTURE: format=%d type=%d total=%d", format, type, totalBytes);
 			}
 
+			BENCH_DATA(upload(data));
 			executeCommand(GlTextureSubImage2DUnbufferedCommand::get(texture, level, xoffset, yoffset,
 				width, height, format, type, data));
 		} else
@@ -1497,6 +1653,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTextureStorage2DMultisample(GLuint texture, GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLboolean fixedsamplelocations)
 	{
+		BENCH_GL(bench::texture(texture), target, samples, internalformat, width, height, fixedsamplelocations);
 		if (m_threaded_wrapper)
 			executeCommand(GlTextureStorage2DMultisampleCommand::get(texture, target, samples, internalformat, width, height, fixedsamplelocations));
 		else
@@ -1505,6 +1662,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTextureParameteri(GLuint texture, GLenum pname, GLint param)
 	{
+		BENCH_GL(bench::texture(texture), pname, param);
 		if (m_threaded_wrapper)
 			executeCommand(GlTextureParameteriCommand::get(texture, pname, param));
 		else
@@ -1513,6 +1671,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrTextureParameterf(GLuint texture, GLenum pname, GLfloat param)
 	{
+		BENCH_GL(bench::texture(texture), pname, param);
 		if (m_threaded_wrapper)
 			executeCommand(GlTextureParameterfCommand::get(texture, pname, param));
 		else
@@ -1521,30 +1680,37 @@ namespace opengl {
 
 	void FunctionWrapper::wrCreateTextures(GLenum target, GLsizei n, GLuint* textures)
 	{
+		BENCH_GL(target, n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlCreateTexturesCommand::get(target, n, textures));
 		else
 			ptrCreateTextures(target, n, textures);
+		BENCH_DATA(texture.generated(n, textures));
 	}
 
 	void FunctionWrapper::wrCreateBuffers(GLsizei n, GLuint* buffers)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlCreateBuffersCommand::get(n, buffers));
 		else
 			ptrCreateBuffers(n, buffers);
+		BENCH_DATA(bufferName.generated(n, buffers));
 	}
 
 	void FunctionWrapper::wrCreateFramebuffers(GLsizei n, GLuint* framebuffers)
 	{
+		BENCH_GL(n);
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlCreateFramebuffersCommand::get(n, framebuffers));
 		else
 			ptrCreateFramebuffers(n, framebuffers);
+		BENCH_DATA(framebufferName.generated(n, framebuffers));
 	}
 
 	void FunctionWrapper::wrNamedFramebufferTexture(GLuint framebuffer, GLenum attachment, GLuint texture, GLint level)
 	{
+		BENCH_GL(bench::framebufferName(framebuffer), attachment, bench::texture(texture), level);
 		if (m_threaded_wrapper)
 			executeCommand(GlNamedFramebufferTextureCommand::get(framebuffer, attachment, texture, level));
 		else
@@ -1554,6 +1720,7 @@ namespace opengl {
 	void FunctionWrapper::wrDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type,
 		const u16* indices, GLint basevertex)
 	{
+		BENCH_GL(mode, start, end, count, type, uintptr_t(indices), basevertex);
 		if (m_threaded_wrapper)
 			executeCommand(GlDrawRangeElementsBaseVertexCommand::get(mode, start, end, count, type, indices, basevertex));
 		else
@@ -1562,6 +1729,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrFlushMappedBufferRange(GLenum target, GLintptr offset, GLsizeiptr length)
 	{
+		BENCH_GL(target, offset, length);
 		if (m_threaded_wrapper)
 			executeCommand(GlFlushMappedBufferRangeCommand::get(target, offset, length));
 		else
@@ -1570,6 +1738,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrFinish()
 	{
+		BENCH_GL();
 		if (m_threaded_wrapper)
 			executeCommand(GlFinishCommand::get());
 		else
@@ -1578,6 +1747,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrFlush()
 	{
+		BENCH_GL();
 		if (m_threaded_wrapper)
 			executeCommand(GlFlushCommand::get());
 		else
@@ -1586,6 +1756,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrCopyTexImage2D(GLenum target, GLint level, GLenum internalformat, GLint x, GLint y, GLsizei width, GLsizei height, GLint border)
 	{
+		BENCH_GL(target, level, internalformat, x, y, width, height, border);
 		if (m_threaded_wrapper)
 			executeCommand(GlCopyTexImage2DCommand::get(target, level, internalformat, x, y, width, height, border));
 		else
@@ -1594,6 +1765,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrDebugMessageCallback(GLDEBUGPROC callback, const void *userParam)
 	{
+		BENCH_GL(callback != nullptr, userParam != nullptr);
 		if (m_threaded_wrapper)
 			executeCommand(GlDebugMessageCallbackCommand::get(callback, userParam));
 		else
@@ -1602,6 +1774,8 @@ namespace opengl {
 
 	void FunctionWrapper::wrDebugMessageControl(GLenum source, GLenum type, GLenum severity, GLsizei count, const GLuint *ids, GLboolean enabled)
 	{
+		BENCH_GL(source, type, severity, count, enabled);
+		BENCH_DATA(bytes(ids, count * sizeof(*ids)));
 		if (m_threaded_wrapper)
 			executeCommand(GlDebugMessageControlCommand::get(source, type, severity, count, ids, enabled));
 		else
@@ -1610,6 +1784,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrEGLImageTargetTexture2DOES(GLenum target, void* image)
 	{
+		BENCH_GL(target, bench::handle(image));
 		if (m_threaded_wrapper)
 			executeCommand(GlEGLImageTargetTexture2DOESCommand::get(target, image));
 		else
@@ -1618,6 +1793,7 @@ namespace opengl {
 
 	void FunctionWrapper::wrEGLImageTargetRenderbufferStorageOES(GLenum target, void* image)
 	{
+		BENCH_GL(target, bench::handle(image));
 		if (m_threaded_wrapper)
 			executeCommand(GlEGLImageTargetRenderbufferStorageOESCommand::get(target, image));
 		else
@@ -1627,6 +1803,7 @@ namespace opengl {
 #if defined(OS_ANDROID)
 	EGLClientBuffer FunctionWrapper::ewrGetNativeClientBufferANDROID(const AHardwareBuffer *buffer)
 	{
+		BENCH_GL(bench::handle(buffer));
 		EGLClientBuffer returnValue;
 
 		if (m_threaded_wrapper)
@@ -1642,6 +1819,7 @@ namespace opengl {
 #ifdef MUPENPLUSAPI
 	m64p_error FunctionWrapper::CoreVideo_Init()
 	{
+		BENCH_GL();
 		m64p_error returnValue;
 		if (m_threaded_wrapper)
 			executeCommand(CoreVideoInitCommand::get(returnValue));
@@ -1652,6 +1830,7 @@ namespace opengl {
 
 	void FunctionWrapper::CoreVideo_Quit()
 	{
+		BENCH_GL();
 		if (m_threaded_wrapper) {
 			executeCommand(CoreVideoQuitCommand::get());
 			executeCommand(ShutdownCommand::get());
@@ -1672,6 +1851,7 @@ namespace opengl {
 
 	m64p_error FunctionWrapper::CoreVideo_SetVideoMode(int screenWidth, int screenHeight, int bitsPerPixel, m64p_video_mode mode, m64p_video_flags flags)
 	{
+		BENCH_GL(screenWidth, screenHeight, bitsPerPixel, mode, flags);
 		m64p_error returnValue;
 
 		if (m_threaded_wrapper)
@@ -1684,6 +1864,7 @@ namespace opengl {
 
 	m64p_error FunctionWrapper::CoreVideo_SetVideoModeWithRate(int screenWidth, int screenHeight, int refreshRate, int bitsPerPixel, m64p_video_mode mode, m64p_video_flags flags)
 	{
+		BENCH_GL(screenWidth, screenHeight, refreshRate, bitsPerPixel, mode, flags);
 		m64p_error returnValue;
 
 		if (m_threaded_wrapper)
@@ -1696,6 +1877,7 @@ namespace opengl {
 
 	void FunctionWrapper::CoreVideo_GL_SetAttribute(m64p_GLattr attribute, int value)
 	{
+		BENCH_GL(attribute, value);
 		if (m_threaded_wrapper)
 			executeCommand(CoreVideoGLSetAttributeCommand::get(attribute, value));
 		else
@@ -1704,6 +1886,7 @@ namespace opengl {
 
 	void FunctionWrapper::CoreVideo_GL_GetAttribute(m64p_GLattr attribute, int *value)
 	{
+		BENCH_GL(attribute);
 		if (m_threaded_wrapper)
 			executeCommand(CoreVideoGLGetAttributeCommand::get(attribute, value));
 		else
@@ -1712,6 +1895,7 @@ namespace opengl {
 
 	void FunctionWrapper::CoreVideo_GL_SwapBuffers()
 	{
+		BENCH_GL();
 #ifdef N64A35_STATS
 		n64cnt_frame();
 #endif
@@ -1731,6 +1915,7 @@ namespace opengl {
 #else
 	bool FunctionWrapper::windowsStart()
 	{
+		BENCH_GL();
 		bool returnValue;
 
 		if (m_threaded_wrapper)
@@ -1743,6 +1928,7 @@ namespace opengl {
 
 	void FunctionWrapper::windowsStop()
 	{
+		BENCH_GL();
 		if (m_threaded_wrapper) {
 			executeCommand(WindowsStopCommand::get());
 			executeCommand(ShutdownCommand::get());
@@ -1762,6 +1948,7 @@ namespace opengl {
 
 	void FunctionWrapper::windowsSwapBuffers()
 	{
+		BENCH_GL();
 		++m_swapBuffersQueued;
 
 		if (m_threaded_wrapper)

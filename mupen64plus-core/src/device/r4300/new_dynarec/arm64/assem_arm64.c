@@ -31,6 +31,8 @@
 #define fp_mini_ht             (offsetof(struct new_dynarec_hot_state, mini_ht))
 #define fp_memory_map          (offsetof(struct new_dynarec_hot_state, memory_map))
 
+_Static_assert(fp_ram_offset + 8 == fp_mini_ht, "linkage_arm64.S ram_offset");
+
 typedef enum {
   COND_EQ,
   COND_NE,
@@ -2603,13 +2605,6 @@ static void emit_cmpmem_indexedsr12_reg(int base,int r,int imm)
   emit_cmpimm(HOST_TEMPREG,imm);
 }
 
-// special case for tlb mapping
-static void emit_addsr12(int rs1,int rs2,int rt)
-{
-  assem_debug("add %s,%s,%s lsr #12",regname[rt],regname[rs1],regname[rs2]);
-  output_w32(0x0b400000|rs2<<16|12<<10|rs1<<5|rt);
-}
-
 static void emit_addsl2(int rs1,int rs2,int rt)
 {
   assem_debug("add %s,%s,%s lsl #2",regname64[rt],regname64[rs1],regname64[rs2]);
@@ -3196,39 +3191,44 @@ static void do_dirty_stub_ds(struct ll_entry *head)
 
 /* TLB */
 
+static void emit_map_lookup(int addr,int map)
+{
+  assert(addr!=map);
+  emit_shrimm(addr,12,map);
+  emit_readdword_dualindexedx8(HOST_MAP_BASE,map,map);
+}
+
 static int do_tlb_r(int s,int ar,int map,int cache,int x,int c,u_int addr)
 {
   if(c) {
     if((signed int)addr>=(signed int)0xC0000000) {
       // address_generation already loaded the const
-      emit_readdword_dualindexedx8(FP,map,map);
+      emit_readdword_dualindexedx8(HOST_MAP_BASE,map,map);
     }
     else if((signed int)addr<(signed int)0x80800000){
-      emit_loadreg(ROREG,HOST_TEMPREG); // On 64bit ROREG is needed to load from RDRAM
-      return HOST_TEMPREG;
+      return HOST_ROREG;
     }
     else
       return -1; // No mapping
   }
   else {
-    assert(s!=map);
-    if(cache>=0) {
-      // Use cached offset to memory map
-      emit_addsr12(cache,s,map);
-    }else{
-      emit_loadreg(MMREG,map);
-      emit_addsr12(map,s,map);
-    }
-    // Schedule this while we wait on the load
-    //if(x) emit_xorimm(s,x,ar);
-    emit_readdword_dualindexedx8(FP,map,map);
+    // Signed overflow on (s - 4096) - (size - 4096) selects exactly
+    // [0x80001000, 0x80000000 + size). Page zero can be unmapped.
+    assert(g_dev.rdram.dram_size==0x400000 || g_dev.rdram.dram_size==0x800000);
+    emit_addimm(s,-4096,HOST_TEMPREG);
+    emit_cmpimm(HOST_TEMPREG,g_dev.rdram.dram_size-4096);
+    return HOST_ROREG;
   }
   return map;
 }
 
 static int do_tlb_r_branch(int map, int c, u_int addr, intptr_t *jaddr)
 {
-  if(!c||(signed int)addr>=(signed int)0xC0000000) {
+  if(!c) {
+    *jaddr=(intptr_t)out;
+    emit_jno(0);
+  }
+  else if((signed int)addr>=(signed int)0xC0000000) {
     emit_test64(map,map);
     *jaddr=(intptr_t)out;
     emit_js(0);
@@ -3236,28 +3236,49 @@ static int do_tlb_r_branch(int map, int c, u_int addr, intptr_t *jaddr)
   return map;
 }
 
+// On a mapped fallback use TLREG for the offset, leaving x28 pinned.
+// Unmapped accesses continue into the existing read handler.
+static void emit_tlb_read_fallback(int n,int addr,int rt,int rth,signed char *regmap)
+{
+  if(!using_tlb || (*(u_int *)stubs[n][1]&0xff00001f)!=(0x54000000|COND_VC))
+    return;
+  int map=get_reg(regmap,TLREG);
+  assert(map>=0);
+  emit_map_lookup(addr,map);
+  emit_test64(map,map);
+  intptr_t miss=(intptr_t)out;
+  emit_js(0);
+  int i=stubs[n][3];
+  if(rt>=0 && (itype[i]==C1LS || rt1[i]!=0)) {
+    switch(stubs[n][0]) {
+      case LOADB_STUB:  emit_xorimm(addr,3,rt); emit_movsbl_indexed_tlb(0,rt,map,rt); break;
+      case LOADBU_STUB: emit_xorimm(addr,3,rt); emit_movzbl_indexed_tlb(0,rt,map,rt); break;
+      case LOADH_STUB:  emit_xorimm(addr,2,rt); emit_movswl_indexed_tlb(0,rt,map,rt); break;
+      case LOADHU_STUB: emit_xorimm(addr,2,rt); emit_movzwl_indexed_tlb(0,rt,map,rt); break;
+      case LOADW_STUB:  emit_readword_indexed_tlb(0,addr,map,rt); break;
+      case LOADWU_STUB: emit_readword_indexed_tlb(0,addr,map,rt); emit_zeroreg(rth); break;
+      case LOADD_STUB:  emit_readdword_indexed_tlb(0,addr,map,rth,rt); break;
+      default: assert(0);
+    }
+  }
+  emit_jmp(stubs[n][2]);
+  set_jump_target(miss,(intptr_t)out);
+}
+
 static int do_tlb_w(int s,int ar,int map,int cache,int x,int c,u_int addr)
 {
   if(c) {
     if(addr<0x80800000||addr>=0xC0000000) {
       // address_generation already loaded the const
-      emit_readdword_dualindexedx8(FP,map,map);
+      emit_readdword_dualindexedx8(HOST_MAP_BASE,map,map);
     }
     else
       return -1; // No mapping
   }
   else {
     assert(s!=map);
-    if(cache>=0) {
-      // Use cached offset to memory map
-      emit_addsr12(cache,s,map);
-    }else{
-      emit_loadreg(MMREG,map);
-      emit_addsr12(map,s,map);
-    }
-    // Schedule this while we wait on the load
-    //if(x) emit_xorimm(s,x,ar);
-    emit_readdword_dualindexedx8(FP,map,map);
+    emit_shrimm(s,12,map);
+    emit_readdword_dualindexedx8(HOST_MAP_BASE,map,map);
   }
   return map;
 }
@@ -3271,10 +3292,10 @@ static void do_tlb_w_branch(int map, int c, u_int addr, intptr_t *jaddr)
   }
 }
 
-// Generate the address of the memory_map entry, relative to dynarec_local
+// Generate the address of the memory_map entry, relative to HOST_MAP_BASE
 static void generate_map_const(u_int addr,int tr) {
   //DebugMessage(M64MSG_VERBOSE, "generate_map_const(%x,%s)",addr,regname[tr]);
-  emit_movimm((addr>>12)+(fp_memory_map>>3),tr);
+  emit_movimm(addr>>12,tr);
 }
 
 static void set_rounding_mode(int s,int temp)
@@ -3428,8 +3449,7 @@ static void loadlr_assemble_arm64(int i,struct regstat *i_regs)
     }
     #ifdef RAM_OFFSET
     if(((!c&&!ldlr)||memtarget)&&!dummy) {
-      map=get_reg(i_regs->regmap,ROREG);
-      if(map<0) emit_loadreg(ROREG,map=HOST_TEMPREG);
+      map=HOST_ROREG;
     }
     #endif
   }else{ // using tlb
@@ -3437,7 +3457,14 @@ static void loadlr_assemble_arm64(int i,struct regstat *i_regs)
     cache=get_reg(i_regs->regmap,MMREG);
     assert(map>=0);
     reglist&=~(1<<map);
-    if((!c&&!ldlr)||memtarget) {
+    if(!c&&!ldlr) {
+      // LWL/LWR merge into the old value. Keep their usual map lookup.
+      emit_map_lookup(addr,map);
+      emit_test64(map,map);
+      jaddr=(intptr_t)out;
+      emit_js(0);
+    }
+    else if(memtarget) {
       map=do_tlb_r(addr,temp2,map,cache,0,c,constmap[i][s]+offset);
       do_tlb_r_branch(map,c,constmap[i][s]+offset,&jaddr);
     }

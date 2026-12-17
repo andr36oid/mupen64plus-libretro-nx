@@ -32,16 +32,9 @@ namespace opengl {
 
 		virtual void commandToExecute() = 0;
 
-		template<typename CoomandType>
-		static std::shared_ptr<CoomandType> getFromPool(int _poolId) {
-			auto poolObject = OpenGlCommandPool::get().getAvailableObject(_poolId);
-			if (poolObject == nullptr) {
-				poolObject = std::shared_ptr<CoomandType>(new CoomandType);
-				OpenGlCommandPool::get().addObjectToPool(_poolId, poolObject);
-			}
-
-			poolObject->setInUse(true);
-			return std::static_pointer_cast<CoomandType>(poolObject);
+		template<typename Command>
+		static Command *getFromPool(int poolId) {
+			return OpenGlCommandPool::get().acquire<Command>(poolId);
 		}
 
 #ifdef GL_DEBUG

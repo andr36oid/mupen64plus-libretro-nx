@@ -311,6 +311,21 @@ static int expirep;
 static u_int dirty_entry_count;
 static u_int copy_size;
 static struct ll_entry* hash_table[65536][2];
+// andr36oid: a mirror of hash_table with each entry's vaddr and code address inline, so the lookup on every
+// computed jump (get_addr_ht) reads one cache line instead of following two pointers. hash_table stays the
+// source of truth; ht_sync() rewrites a bin's mirror after every change to the bin (entries are never changed
+// after ll_add, so the mirror cannot go stale while its bin is unchanged).
+struct ht_fast_entry { u_int vaddr[2]; void *tcaddr[2]; u_int pad[2]; };
+__attribute__((visibility("hidden"), aligned(64))) struct ht_fast_entry ht_fast[65536];
+static void ht_sync(struct ll_entry **ht_bin)
+{
+  struct ht_fast_entry *f=&ht_fast[(ht_bin-hash_table[0])>>1];
+  int k;
+  for(k=0;k<2;k++) {
+    f->vaddr[k]=ht_bin[k]?ht_bin[k]->vaddr:0xFFFFFFFFu;
+    f->tcaddr[k]=ht_bin[k]?(void *)(((intptr_t)ht_bin[k]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx):NULL;
+  }
+}
 static struct ll_entry *jump_in[4096];
 static struct ll_entry *jump_dirty[4096];
 static struct ll_entry *jump_out[4096];
@@ -1847,10 +1862,13 @@ static void remove_hash(u_int vaddr)
   struct ll_entry **ht_bin=hash_table[(((vaddr)>>16)^vaddr)&0xFFFF];
   if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) {
     ht_bin[1]=NULL;
+    ht_sync(ht_bin);
   }
   if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
     ht_bin[0]=ht_bin[1];
+    ht_sync(ht_bin);
     ht_bin[1]=NULL;
+    ht_sync(ht_bin);
   }
 }
 
@@ -2589,7 +2607,9 @@ void *dynamic_linker(void * src, u_int vaddr)
   head=get_clean(r4300,vaddr,~0);
   if(head!=NULL){
     ht_bin[1]=ht_bin[0];
+    ht_sync(ht_bin);
     ht_bin[0]=head;
+    ht_sync(ht_bin);
     return (void*)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
   }
 #endif
@@ -2598,11 +2618,14 @@ void *dynamic_linker(void * src, u_int vaddr)
   if(head!=NULL){
     if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
       ht_bin[0]=head; // Replace existing entry
+      ht_sync(ht_bin);
     }
     else
     {
       ht_bin[1]=ht_bin[0];
+      ht_sync(ht_bin);
       ht_bin[0]=head;
+      ht_sync(ht_bin);
     }
     return (void*)(((intptr_t)head->clean_addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
   }
@@ -2646,7 +2669,9 @@ void *dynamic_linker_ds(void * src, u_int vaddr)
   head=get_clean(r4300,vaddr,~0);
   if(head!=NULL){
     ht_bin[1]=ht_bin[0];
+    ht_sync(ht_bin);
     ht_bin[0]=head;
+    ht_sync(ht_bin);
     return (void*)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
   }
 #endif
@@ -2655,11 +2680,14 @@ void *dynamic_linker_ds(void * src, u_int vaddr)
   if(head!=NULL){
     if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
       ht_bin[0]=head; // Replace existing entry
+      ht_sync(ht_bin);
     }
     else
     {
       ht_bin[1]=ht_bin[0];
+      ht_sync(ht_bin);
       ht_bin[0]=head;
+      ht_sync(ht_bin);
     }
     return (void*)(((intptr_t)head->clean_addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
   }
@@ -2686,7 +2714,9 @@ void *get_addr(u_int vaddr)
   head=get_clean(r4300,vaddr,~0);
   if(head!=NULL){
     ht_bin[1]=ht_bin[0];
+    ht_sync(ht_bin);
     ht_bin[0]=head;
+    ht_sync(ht_bin);
     return (void*)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
   }
 
@@ -2694,11 +2724,14 @@ void *get_addr(u_int vaddr)
   if(head!=NULL){
     if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
       ht_bin[0]=head; // Replace existing entry
+      ht_sync(ht_bin);
     }
     else
     {
       ht_bin[1]=ht_bin[0];
+      ht_sync(ht_bin);
       ht_bin[0]=head;
+      ht_sync(ht_bin);
     }
     return (void*)(((intptr_t)head->clean_addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
   }
@@ -2714,11 +2747,38 @@ void *get_addr(u_int vaddr)
 }
 
 // Look up address in hash table first
+#ifdef N64A35_JITDUMP
+// andr36oid host analysis only: the compiled blocks (N64 vaddr, code address as executed, MIPS length) and the
+// code cache bytes, so a qemu block profile of the host can be mapped back to N64 code and disassembled.
+__attribute__((visibility("default"))) void n64a35_jit_dump(const char *path)
+{
+  char bin[512];
+  FILE *f=fopen(path,"w");
+  int page;
+  if(!f) return;
+  fprintf(f,"rx %p out %p\n",base_addr_rx,(void *)((intptr_t)out-(intptr_t)base_addr+(intptr_t)base_addr_rx));
+  for(page=0;page<4096;page++) {
+    struct ll_entry *h;
+    for(h=jump_in[page];h;h=h->next)
+      fprintf(f,"in %08x %p %u\n",h->vaddr,(void *)((intptr_t)h->addr-(intptr_t)base_addr+(intptr_t)base_addr_rx),h->length);
+    for(h=jump_dirty[page];h;h=h->next)
+      fprintf(f,"dirty %08x %p %u\n",h->vaddr,(void *)((intptr_t)h->addr-(intptr_t)base_addr+(intptr_t)base_addr_rx),h->length);
+  }
+  fclose(f);
+  snprintf(bin,sizeof(bin),"%s.bin",path);
+  f=fopen(bin,"wb");
+  if(f) {
+    fwrite(base_addr,1,(intptr_t)out-(intptr_t)base_addr,f);
+    fclose(f);
+  }
+}
+#endif
+
 void *get_addr_ht(u_int vaddr)
 {
-  struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
-  if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[0]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
-  if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) return (void *)(((intptr_t)ht_bin[1]->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
+  const struct ht_fast_entry *f=&ht_fast[((vaddr>>16)^vaddr)&0xFFFF];
+  if(f->vaddr[0]==vaddr) return f->tcaddr[0];
+  if(f->vaddr[1]==vaddr) return f->tcaddr[1];
   return get_addr(vaddr);
 }
 
@@ -2735,8 +2795,10 @@ void *get_addr_32(u_int vaddr,u_int flags)
     if(head->reg32==0) {
       if(ht_bin[0]==NULL) {
         ht_bin[0]=head;
+        ht_sync(ht_bin);
       }else if(ht_bin[1]==NULL) {
         ht_bin[1]=head;
+        ht_sync(ht_bin);
       }
     }
     return (void*)(((intptr_t)head->addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
@@ -2747,8 +2809,10 @@ void *get_addr_32(u_int vaddr,u_int flags)
      if(head->reg32==0) {
       if(ht_bin[0]==NULL) {
         ht_bin[0]=head;
+        ht_sync(ht_bin);
       }else if(ht_bin[1]==NULL) {
         ht_bin[1]=head;
+        ht_sync(ht_bin);
       }
      }
     return (void*)(((intptr_t)head->clean_addr-(intptr_t)base_addr)+(intptr_t)base_addr_rx);
@@ -2787,10 +2851,12 @@ static void *check_addr(u_int vaddr)
       // Update existing entry with current address
       if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
         ht_bin[0]=head;
+        ht_sync(ht_bin);
         return head->addr;
       }
       if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) {
         ht_bin[1]=head;
+        ht_sync(ht_bin);
         return head->addr;
       }
       // Insert into hash table with low priority.
@@ -2798,8 +2864,10 @@ static void *check_addr(u_int vaddr)
       // addresses that are being accessed frequently.
       if(ht_bin[0]==NULL) {
         ht_bin[0]=head;
+        ht_sync(ht_bin);
       }else if(ht_bin[1]==NULL) {
         ht_bin[1]=head;
+        ht_sync(ht_bin);
       }
       return head->addr;
     }
@@ -3022,9 +3090,11 @@ void clean_blocks(u_int page)
               if(!head->reg32) {
                 if(ht_bin[0]&&ht_bin[0]->vaddr==head->vaddr) {
                   ht_bin[0]=clean_head; // Replace existing entry
+                  ht_sync(ht_bin);
                 }
                 if(ht_bin[1]&&ht_bin[1]->vaddr==head->vaddr) {
                   ht_bin[1]=clean_head; // Replace existing entry
+                  ht_sync(ht_bin);
                 }
               }
             }
@@ -3760,6 +3830,12 @@ static void wb_invalidate(signed char pre[],signed char entry[],uint64_t dirty,u
             if(get_reg(entry,pre[hr])<0) {
               if(pre[hr]<64) {
                 if(!((u>>pre[hr])&1)) {
+                  #ifdef HAVE_STOREREG_SEXT
+                  if(pre[hr]>0 && pre[hr]<FSREG && ((is32&~uu)>>pre[hr]&1)) {
+                    emit_storereg_sext(pre[hr],hr);
+                    continue;
+                  }
+                  #endif
                   emit_storereg(pre[hr],hr);
                   if( ((is32>>pre[hr])&1) && !((uu>>pre[hr])&1) ) {
                     emit_sarimm(hr,31,hr);
@@ -3908,6 +3984,12 @@ static void wb_valid(signed char pre[],signed char entry[],u_int dirty_pre,u_int
         if(((reg&63)>0)&&((reg&63)<CSREG)) {
           if(((dirty_pre&~dirty)>>hr)&1) {
             if(reg<64) {
+              #ifdef HAVE_STOREREG_SEXT
+              if(reg<FSREG && ((is32_pre&~uu)>>reg&1)) {
+                emit_storereg_sext(reg,hr);
+                continue;
+              }
+              #endif
               emit_storereg(reg,hr);
               if( ((is32_pre&~uu)>>reg)&1 ) {
                 emit_sarimm(hr,31,HOST_TEMPREG);
@@ -4847,6 +4929,9 @@ static void do_readstub(int n)
   }
 
   assert(addr>=0);
+#if NEW_DYNAREC == NEW_DYNAREC_ARM64
+  emit_tlb_read_fallback(n,addr,rt,rth,i_regmap);
+#endif
   emit_writeword(addr,(intptr_t)&g_dev.r4300.new_dynarec_hot_state.address);
 
   intptr_t ftable=0;
@@ -6150,6 +6235,19 @@ void shift_assemble(int i,struct regstat *i_regs)
 }
 #endif
 
+#ifdef RAM_OFFSET
+static int ram_offset_reg(struct regstat *i_regs)
+{
+#ifdef HOST_ROREG
+  return HOST_ROREG;
+#else
+  int map=get_reg(i_regs->regmap,ROREG);
+  if(map<0) emit_loadreg(ROREG,map=HOST_TEMPREG);
+  return map;
+#endif
+}
+#endif
+
 static void load_assemble(int i,struct regstat *i_regs)
 {
   signed char s,th,tl,addr,map=-1,cache=-1;
@@ -6217,8 +6315,7 @@ static void load_assemble(int i,struct regstat *i_regs)
     if((!c||memtarget)&&!dummy)
     #endif
     {
-      map=get_reg(i_regs->regmap,ROREG);
-      if(map<0) emit_loadreg(ROREG,map=HOST_TEMPREG);
+      map=ram_offset_reg(i_regs);
     }
     #endif
   }else{ // using tlb
@@ -6394,8 +6491,7 @@ static void store_assemble(int i,struct regstat *i_regs)
     }
     #ifdef RAM_OFFSET
     if(!c||memtarget) {
-      map=get_reg(i_regs->regmap,ROREG);
-      if(map<0) emit_loadreg(ROREG,map=HOST_TEMPREG);
+      map=ram_offset_reg(i_regs);
     }
     #endif
   }else{ // using tlb
@@ -6519,8 +6615,7 @@ static void storelr_assemble(int i,struct regstat *i_regs)
     }
     #ifdef RAM_OFFSET
     if(!c||memtarget) {
-      map=get_reg(i_regs->regmap,ROREG);
-      if(map<0) emit_loadreg(ROREG,map=HOST_TEMPREG);
+      map=ram_offset_reg(i_regs);
     }
     #endif
   }else{ // using tlb
@@ -6539,8 +6634,14 @@ static void storelr_assemble(int i,struct regstat *i_regs)
 
 #if NEW_DYNAREC >= NEW_DYNAREC_ARM
     assert(map>=0);
-    emit_addsl2(addr,map,map);
-    addr=map; map=-1;
+    // Keep the pinned RAM offset intact for subsequent accesses.
+#ifdef HOST_ROREG
+    int pointer=map==HOST_ROREG ? HOST_TEMPREG : map;
+#else
+    int pointer=map;
+#endif
+    emit_addsl2(addr,map,pointer);
+    addr=pointer; map=-1;
 #endif
     if(!c) {
       emit_testimm(real_addr,2);
@@ -6713,7 +6814,10 @@ static void storelr_assemble(int i,struct regstat *i_regs)
       set_jump_target(done0,(intptr_t)out);
 
     if(!using_tlb) {
-      #if NEW_DYNAREC >= NEW_DYNAREC_ARM
+      #ifdef HOST_ROREG
+      // Invalidation indexes the guest address, not the scratch host pointer.
+      addr=real_addr;
+      #elif NEW_DYNAREC >= NEW_DYNAREC_ARM
       // Restore ram offset if allocated
       map=get_reg(i_regs->regmap,ROREG);
       if(map>=0) emit_loadreg(ROREG,map);
@@ -6835,8 +6939,7 @@ static void c1ls_assemble(int i,struct regstat *i_regs)
     if(!c||memtarget)
     #endif
     {
-      map=get_reg(i_regs->regmap,ROREG);
-      if(map<0) emit_loadreg(ROREG,map=HOST_TEMPREG);
+      map=ram_offset_reg(i_regs);
     }
     #endif
   }
@@ -8765,8 +8868,10 @@ void new_dynarec_init(void)
   int n;
   for(n=0x80000;n<0x80800;n++)
     g_dev.r4300.cached_interp.invalid_code[n]=1;
-  for(n=0;n<65536;n++)
+  for(n=0;n<65536;n++) {
     hash_table[n][0]=hash_table[n][1]=NULL;
+    ht_sync(hash_table[n]);
+  }
   memset(g_dev.r4300.new_dynarec_hot_state.mini_ht,-1,sizeof(g_dev.r4300.new_dynarec_hot_state.mini_ht));
   memset(restore_candidate,0,sizeof(restore_candidate));
   copy_size=0;
@@ -11052,8 +11157,8 @@ int new_recompile_block(int addr)
     }
   }
 
-  // Cache memory offset or tlb map pointer if a register is available
-  #ifndef HOST_IMM_ADDR32
+  // Cache memory offset or tlb map pointer unless already pinned
+  #if !defined(HOST_IMM_ADDR32) && !defined(HOST_ROREG)
   #ifndef RAM_OFFSET
   if(using_tlb)
   #endif
@@ -11834,9 +11939,11 @@ int new_recompile_block(int addr)
           struct ll_entry **ht_bin=hash_table[((vaddr>>16)^vaddr)&0xFFFF];
           if(ht_bin[0]&&ht_bin[0]->vaddr==vaddr) {
             ht_bin[0]=head;
+            ht_sync(ht_bin);
           }
           if(ht_bin[1]&&ht_bin[1]->vaddr==vaddr) {
             ht_bin[1]=head;
+            ht_sync(ht_bin);
           }
         }
         else
@@ -11927,12 +12034,15 @@ int new_recompile_block(int addr)
              (((uintptr_t)ht_bin[1]->addr-(uintptr_t)base_addr-MAX_OUTPUT_BLOCK_SIZE)>>shift)==((base-(uintptr_t)base_addr)>>shift))) {
             inv_debug("EXP: Remove hash %x -> %x\n",ht_bin[1]->vaddr,ht_bin[1]->addr);
             ht_bin[1]=NULL;
+            ht_sync(ht_bin);
           }
           if(ht_bin[0]&&((((uintptr_t)ht_bin[0]->addr-(uintptr_t)base_addr)>>shift)==((base-(uintptr_t)base_addr)>>shift) ||
              (((uintptr_t)ht_bin[0]->addr-(uintptr_t)base_addr-MAX_OUTPUT_BLOCK_SIZE)>>shift)==((base-(uintptr_t)base_addr)>>shift))) {
             inv_debug("EXP: Remove hash %x -> %x\n",ht_bin[0]->vaddr,ht_bin[0]->addr);
             ht_bin[0]=ht_bin[1];
+            ht_sync(ht_bin);
             ht_bin[1]=NULL;
+            ht_sync(ht_bin);
           }
         }
         break;

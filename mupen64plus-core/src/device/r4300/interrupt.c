@@ -22,6 +22,9 @@
 #define M64P_CORE_PROTOTYPES 1
 
 #include "interrupt.h"
+#ifdef N64A35_BENCH
+void n64a35_bench_loaded(void);
+#endif
 
 #ifdef __MINGW32__
 #define _CRT_RAND_S
@@ -553,6 +556,9 @@ void gen_interrupt(struct r4300_core* r4300)
         if (savestates_get_job() == savestates_job_load)
         {
             savestates_load();
+#ifdef N64A35_BENCH
+            n64a35_bench_loaded();
+#endif
             return;
         }
 

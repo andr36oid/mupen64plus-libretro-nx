@@ -353,6 +353,7 @@ int r4300_read_aligned_dword(struct r4300_core* r4300, uint32_t address, uint64_
  */
 int r4300_write_aligned_word(struct r4300_core* r4300, uint32_t address, uint32_t value, uint32_t mask)
 {
+    int invalidate = 1;
     if ((address & UINT32_C(0xc0000000)) != UINT32_C(0x80000000)) {
 
         invalidate_r4300_cached_code(r4300, address, 4);
@@ -362,9 +363,20 @@ int r4300_write_aligned_word(struct r4300_core* r4300, uint32_t address, uint32_
             return 0;
         }
     }
+#ifdef NEW_DYNAREC
+    /* A word-aligned KSEG store touches just one page per alias. The
+     * new dynarec does nothing for a page already marked invalid. */
+    else if (r4300->emumode == EMUMODE_DYNAREC && (address & 3) == 0
+            && r4300->cached_interp.invalid_code[address >> 12]
+            && r4300->cached_interp.invalid_code[(address ^ UINT32_C(0x20000000)) >> 12]) {
+        invalidate = 0;
+    }
+#endif
 
-    invalidate_r4300_cached_code(r4300, address, 4);
-    invalidate_r4300_cached_code(r4300, address ^ UINT32_C(0x20000000), 4);
+    if (invalidate) {
+        invalidate_r4300_cached_code(r4300, address, 4);
+        invalidate_r4300_cached_code(r4300, address ^ UINT32_C(0x20000000), 4);
+    }
 
     address &= UINT32_C(0x1ffffffc);
 

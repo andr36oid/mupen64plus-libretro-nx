@@ -36,9 +36,27 @@
 #include "plugin/plugin.h"
 #include "api/callbacks.h"
 
+static inline void copy_sp_dma_row(unsigned char* dst, unsigned int dstaddr, unsigned int dstmask,
+        const unsigned char* src, unsigned int srcaddr, unsigned int srcmask, unsigned int length)
+{
+    unsigned int i;
+    dstaddr &= dstmask;
+    srcaddr &= srcmask;
+    /* SP memory and RDRAM are separate. Length is a multiple of eight,
+     * so whole aligned words have the same byte order at both ends. */
+    if (((dstaddr | srcaddr) & 3) == 0
+            && dstaddr + length <= dstmask + 1 && srcaddr + length <= srcmask + 1) {
+        memcpy(dst + dstaddr, src + srcaddr, length);
+        return;
+    }
+    for (i = 0; i < length; ++i) {
+        dst[((dstaddr + i) ^ S8) & dstmask] = src[((srcaddr + i) ^ S8) & srcmask];
+    }
+}
+
 static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
 {
-    unsigned int i,j;
+    unsigned int j;
 
     unsigned int l = dma->length;
 
@@ -55,11 +73,9 @@ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
     if (dma->dir == SP_DMA_READ)
     {
         for(j=0; j<count; j++) {
-            for(i=0; i<length; i++) {
-                dram[(dramaddr^S8) & 0x7fffff] = spmem[(memaddr^S8) & 0xfff];
-                memaddr++;
-                dramaddr++;
-            }
+            copy_sp_dma_row(dram, dramaddr, 0x7fffff, spmem, memaddr, 0xfff, length);
+            memaddr += length;
+            dramaddr += length;
             if (dramaddr <= 0x800000)
                 post_framebuffer_write(&sp->dp->fb, dramaddr - length, length);
             dramaddr+=skip;
@@ -75,11 +91,9 @@ static void do_sp_dma(struct rsp_core* sp, const struct sp_dma* dma)
             if (dramaddr < 0x800000)
                 pre_framebuffer_read(&sp->dp->fb, dramaddr);
 
-            for(i=0; i<length; i++) {
-                spmem[(memaddr^S8) & 0xfff] = dram[(dramaddr^S8) & 0x7fffff];
-                memaddr++;
-                dramaddr++;
-            }
+            copy_sp_dma_row(spmem, memaddr, 0xfff, dram, dramaddr, 0x7fffff, length);
+            memaddr += length;
+            dramaddr += length;
             dramaddr+=skip;
         }
 

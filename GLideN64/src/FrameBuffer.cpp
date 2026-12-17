@@ -2,6 +2,10 @@
 #include <math.h>
 #include <algorithm>
 #include <vector>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#define GLN64_NEON_VALIDATE
+#endif
 #include "FrameBuffer.h"
 #include "DepthBuffer.h"
 #include "N64.h"
@@ -251,6 +255,55 @@ void FrameBuffer::setDirty()
 	m_RdramCopy.clear();
 }
 
+#ifdef GLN64_NEON_VALIDATE
+// Only the threshold comparison escapes isValid. Test 128 bytes at a
+// time, counting individual dwords only in chunks with a difference.
+template<bool Clear>
+static bool matchesFrameBuffer(const u32 *data, const u32 *copy, u32 color,
+							   u32 width, u32 rows, u32 stride, u32 limit)
+{
+	const uint32x4_t mask = vdupq_n_u32(0xfffefffe);
+	const uint32x4_t fill = vdupq_n_u32(color);
+	u32 wrong = 0;
+	if (width == stride) {
+		width *= rows;
+		rows = 1;
+	}
+	for (u32 row = 0; row < rows; ++row) {
+		if (row != 0)
+			data += stride;
+		u32 x = 0;
+		for (; width - x >= 32; x += 32) {
+			if (width - x > 128) {
+				__builtin_prefetch(data + x + 128);
+				if (!Clear)
+					__builtin_prefetch(copy + x + 128);
+			}
+			uint32x4_t diff[8];
+			for (u32 k = 0; k < 8; ++k) {
+				const u32 i = x + 4 * k;
+				diff[k] = veorq_u32(vld1q_u32(data + i), Clear ? fill : vld1q_u32(copy + i));
+			}
+			const uint32x4_t lo = vorrq_u32(vorrq_u32(diff[0], diff[1]), vorrq_u32(diff[2], diff[3]));
+			const uint32x4_t hi = vorrq_u32(vorrq_u32(diff[4], diff[5]), vorrq_u32(diff[6], diff[7]));
+			if (vmaxvq_u32(vandq_u32(vorrq_u32(lo, hi), mask)) != 0) {
+				uint32x4_t count = vdupq_n_u32(0);
+				for (u32 k = 0; k < 8; ++k)
+					count = vsubq_u32(count, vtstq_u32(diff[k], mask));
+				wrong += vaddvq_u32(count);
+				if (wrong >= limit)
+					return false;
+			}
+		}
+		for (; x < width; ++x)
+			wrong += ((data[x] ^ (Clear ? color : copy[x])) & 0xfffefffe) != 0;
+		if (wrong >= limit)
+			return false;
+	}
+	return wrong < limit;
+}
+#endif
+
 bool FrameBuffer::isValid(bool _forceCheck) const
 {
 	if (!_forceCheck) {
@@ -271,6 +324,15 @@ bool FrameBuffer::isValid(bool _forceCheck) const
 		const u32 ci_width_in_dwords = m_width >> (3 - m_size);
 		const u32 start = (m_startAddress >> 2) + static_cast<u32>(m_clearParams.uly) * ci_width_in_dwords;
 		const u32 * dst = pData + start;
+#ifdef GLN64_NEON_VALIDATE
+		const u32 width = u32(m_clearParams.lrx) - u32(m_clearParams.ulx);
+		const u32 rows = u32(lry) - u32(m_clearParams.uly);
+		// If the original u32 count could wrap, keep its full scan.
+		if (m_clearParams.lrx > m_clearParams.ulx && lry > m_clearParams.uly &&
+			u64(width) * rows <= 0xffffffffu)
+			return matchesFrameBuffer<true>(dst + m_clearParams.ulx, nullptr, testColor,
+				width, rows, ci_width_in_dwords, (m_endAddress - m_startAddress) / 400);
+#endif
 		u32 wrongPixels = 0;
 		for (s32 y = m_clearParams.uly; y < lry; ++y) {
 			for (s32 x = m_clearParams.ulx; x < m_clearParams.lrx; ++x) {
@@ -292,12 +354,16 @@ bool FrameBuffer::isValid(bool _forceCheck) const
 		const u32 size = static_cast<u32>(m_RdramCopy.size());
 		const u32 size_dwords = size >> 2;
 		u32 start = m_startAddress >> 2;
+#ifdef GLN64_NEON_VALIDATE
+		return matchesFrameBuffer<false>(pData + start, pCopy, 0, size_dwords, 1, size_dwords, size / 400);
+#else
 		u32 wrongPixels = 0;
 		for (u32 i = 0; i < size_dwords; ++i) {
 			if ((pData[start++] & 0xFFFEFFFE) != (pCopy[i] & 0xFFFEFFFE))
 				++wrongPixels;
 		}
 		return wrongPixels < size / 400; // threshold level 1% of dwords
+#endif
 	}
 	return true; // No data to decide
 }

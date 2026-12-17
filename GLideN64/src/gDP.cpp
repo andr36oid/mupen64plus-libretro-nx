@@ -22,6 +22,10 @@
 #include "Performance.h"
 #include "DisplayWindow.h"
 #include <Graphics/Context.h>
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(__AARCH64EB__)
+#include <arm_neon.h>
+#define GLN64_NEON_LOAD_BLOCK
+#endif
 
 using namespace std;
 
@@ -603,6 +607,25 @@ void gDPLoadBlock32(u32 uls,u32 lrs, u32 dxt)
 	else if (width & 7)
 		width = (width & (~7U)) + 8;
 
+#ifdef GLN64_NEON_LOAD_BLOCK
+	// Consecutive RGBA pairs use adjacent halfwords in each TMEM bank.
+	// XOR 1 reverses each pair, and DXT bit 11 selects the adjacent pair.
+	// Leave the 1x1 and line-skip cases to the original loop below.
+	if ((gDP.loadTile->imageAddress & 3) == 0 && width >= 2 && width <= 1024 && (line == 0 || dxt == 0)) {
+		u32 phase = 0;
+		for (u32 i = 0; i < width; i += 2, phase += dxt) {
+			const u32 a = src[addr + i];
+			const u32 b = src[addr + i + 1];
+			const u32 high = (a & 0xffff0000u) | (b >> 16);
+			const u32 low = (a << 16) | (b & 0xffffu);
+			const u32 pos = ((tb + i) ^ ((phase >> 10) & 2)) & 0x3fe;
+			memcpy(tmem16 + pos, &high, sizeof(high));
+			memcpy(tmem16 + pos + 0x400, &low, sizeof(low));
+		}
+		return;
+	}
+#endif
+
 	if (dxt != 0) {
 		u32 j = 0;
 		u32 t = 0;
@@ -635,6 +658,40 @@ void gDPLoadBlock32(u32 uls,u32 lrs, u32 dxt)
 		}
 	}
 }
+
+#ifdef GLN64_NEON_LOAD_BLOCK
+// At most one trip around TMEM: each qword is written once, so apply
+// interleaving during the byte swap. In longer loads the second pass
+// can swap an overwritten qword more than once and must stay separate.
+static void loadBlockInterleaved(const u8 *src, u8 *dst, u32 offset, u32 bytes, u32 dxt)
+{
+	// Move bit 11 of the DXT accumulator to the sign bit of each lane.
+	// On odd lines invert bit 2 of each index: REV32 becomes REV64.
+	const uint8x16_t rev32 = {3,2,1,0,7,6,5,4,11,10,9,8,15,14,13,12};
+	const u64 step = u64(dxt) << 52;
+	const uint64x2_t delta = vdupq_n_u64(step * 2);
+	uint64x2_t phase = {0, step};
+	while (bytes != 0) {
+		const u32 span = std::min(bytes, 4096u - offset);
+		u32 i = 0;
+		for (; i + 16 <= span; i += 16) {
+			const uint8x16_t block = vld1q_u8(src + i);
+			const uint8x16_t odd = vreinterpretq_u8_s64(vshrq_n_s64(vreinterpretq_s64_u64(phase), 63));
+			const uint8x16_t order = veorq_u8(rev32, vandq_u8(odd, vdupq_n_u8(4)));
+			vst1q_u8(dst + offset + i, vqtbl1q_u8(block, order));
+			phase = vaddq_u64(phase, delta);
+		}
+		if (i < span) {
+			const uint8x8_t last = vld1_u8(src + i);
+			vst1_u8(dst + offset + i, vgetq_lane_u64(phase, 0) >> 63 ? vrev64_u8(last) : vrev32_u8(last));
+			phase = vaddq_u64(phase, vdupq_n_u64(step));
+		}
+		bytes -= span;
+		src += span;
+		offset = 0;
+	}
+}
+#endif
 
 void gDPLoadBlock(u32 tile, u32 uls, u32 ult, u32 lrs, u32 dxt)
 {
@@ -695,6 +752,10 @@ void gDPLoadBlock(u32 tile, u32 uls, u32 ult, u32 lrs, u32 dxt)
 		gDPLoadBlock32(gDP.loadTile->uls, gDP.loadTile->lrs, dxt);
 	else if (gDP.loadTile->format == G_IM_FMT_YUV)
 		memcpy(TMEM, &RDRAM[address], bytes); // HACK!
+#ifdef GLN64_NEON_LOAD_BLOCK
+	else if (dxt != 0 && (address & 3) == 0 && bytes <= 4096)
+		loadBlockInterleaved(RDRAM + address, reinterpret_cast<u8*>(TMEM), (gDP.loadTile->tmem & 511) << 3, bytes, dxt);
+#endif
 	else {
 		u32 tmemAddr = gDP.loadTile->tmem;
 		UnswapCopyWrap(RDRAM, address, reinterpret_cast<u8*>(TMEM), tmemAddr << 3, 0xFFF, bytes);
